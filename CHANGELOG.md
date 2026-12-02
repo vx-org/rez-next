@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2](https://github.com/vx-org/rez-next/compare/v0.4.1...v0.4.2) (2026-12-02)
+
+
+### 🐛 Bug Fixes
+
+* update url to address stack overflow advisory ([3f06f4c](https://github.com/vx-org/rez-next/commit/3f06f4c71f7e881951bd0a8422a087121f3c3df5))
+
 ## [0.4.1](https://github.com/vx-org/rez-next/compare/v0.4.0...v0.4.1) (2026-11-20)
 
 
