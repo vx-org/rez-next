@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-02 14:46 UTC",
+  "commit": "1e03dbf",
+  "platform": "Linux-7.0.0-1020-azure",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "regressions": [],
+  "bench_count": 222
+}
