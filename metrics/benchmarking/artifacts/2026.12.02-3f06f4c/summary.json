@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-02 12:17 UTC",
+  "commit": "3f06f4c",
+  "platform": "Linux-7.0.0-1018-aws",
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "regressions": [],
+  "bench_count": 222
+}
