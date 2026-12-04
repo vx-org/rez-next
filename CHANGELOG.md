@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3](https://github.com/vx-org/rez-next/compare/v0.4.2...v0.4.3) (2026-12-04)
+
+
+### 🐛 Bug Fixes
+
+* **bench:** preserve artifacts and defer stale result publication ([96c52b4](https://github.com/vx-org/rez-next/commit/96c52b41e992ef21edf2be587b771efb717e793d))
+
 ## [0.4.2](https://github.com/vx-org/rez-next/compare/v0.4.1...v0.4.2) (2026-12-02)
 
 
