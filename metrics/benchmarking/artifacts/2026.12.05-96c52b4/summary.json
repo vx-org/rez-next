@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-05 00:17 UTC",
+  "commit": "96c52b4",
+  "platform": "Linux-7.0.0-1020-azure",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "regressions": [],
+  "bench_count": 222
+}
