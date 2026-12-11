@@ -10,7 +10,7 @@ Two **independent**, hash-pinned sources are vendored read-only under
 | Side | File | SHA-256 prefix (LF-normalized) | Keys | Origin |
 | --- | --- | --- | --- | --- |
 | Reference | `upstream/rez-3.4.0/src/rez/rezconfig.py` | `0bf79731e179` | 146 | upstream rez 3.4.0 |
-| Schema | `upstream/rez-next@2405006/.../python/rez_next/config.py` (`config_schema`) | `eb812d59fed0` | 140 | config schema delivery |
+| Schema | `upstream/rez-next@575c26fd/.../python/rez_next/config.py` (`config_schema`) | `47289cf964fe` | 140 | config schema delivery |
 
 Both come from different trees, are byte-different, and are AST-extracted
 independently (top-level `Name` assignments vs. the `config_schema` dict

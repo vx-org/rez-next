@@ -40,7 +40,7 @@ REPO_ROOT = Path(
 )
 
 REFERENCE_TREE = ROOT / "upstream" / "rez-3.4.0"
-SCHEMA_TREE = ROOT / "upstream" / "rez-next@2405006"
+SCHEMA_TREE = ROOT / "upstream" / "rez-next@575c26fd"
 
 REFERENCE_SOURCE = REFERENCE_TREE / "src" / "rez" / "rezconfig.py"
 SCHEMA_SOURCE = (
@@ -97,9 +97,9 @@ KNOWN_DIVERGENCE: tuple[str, ...] = tuple(
 # is a second pin, so the check is independent of the checkout's line endings.
 # Pinning these proves no key was removed from, or injected into, either source.
 REFERENCE_SOURCE_SHA256 = "0bf79731e179ca0815b5364ffd810e23dbe7c974f2fd2aca78a0742b15778599"
-SCHEMA_SOURCE_SHA256 = "eb812d59fed0f05d78862d6bc3f93cf58b1cd306708665f9304940fcbc23fb75"
+SCHEMA_SOURCE_SHA256 = "47289cf964fe8697b05ffc95a8f1d861e6784d96f2ac1f3a5bf22b3cc03b6ccd"
 REFERENCE_SOURCE_CRLF_SHA256 = "c634be4d326be7cf41d1545e3b00b0495074281f0e9e09e384ac69b0ba852e05"
-SCHEMA_SOURCE_CRLF_SHA256 = "be12a3bd138cd021278d2ff48b45ea445a8fbc9da957da5a1abfc78f7c170c7b"
+SCHEMA_SOURCE_CRLF_SHA256 = "93aac6a0c7e5822cc5c814c6c217a8ed34b26bdb77868302e5b689fb400b0e97"
 
 
 @dataclasses.dataclass(frozen=True)

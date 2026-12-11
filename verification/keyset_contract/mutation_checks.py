@@ -58,7 +58,7 @@ BASELINE_TESTS = (
 )
 
 REF = "upstream/rez-3.4.0/src/rez/rezconfig.py"
-CFG = "upstream/rez-next@2405006/crates/rez-next-python/python/rez_next/config.py"
+CFG = "upstream/rez-next@575c26fd/crates/rez-next-python/python/rez_next/config.py"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -156,7 +156,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         "B schema LF source hash pin tampered",
         "keyset_invariant.py",
-        '"eb812d59fed0f05d78862d6bc3f93cf58b1cd306708665f9304940fcbc23fb75"',
+        '"47289cf964fe8697b05ffc95a8f1d861e6784d96f2ac1f3a5bf22b3cc03b6ccd"',
         '"0000000000000000000000000000000000000000000000000000000000000000"',
         "test_keyset_invariant.TestVendoredSourcesAreUnmodified.test_schema_source_hash_is_pinned",
     ),
@@ -170,7 +170,7 @@ MUTATIONS: tuple[Mutation, ...] = (
     Mutation(
         "B schema CRLF source hash pin tampered",
         "keyset_invariant.py",
-        '"be12a3bd138cd021278d2ff48b45ea445a8fbc9da957da5a1abfc78f7c170c7b"',
+        '"93aac6a0c7e5822cc5c814c6c217a8ed34b26bdb77868302e5b689fb400b0e97"',
         '"0000000000000000000000000000000000000000000000000000000000000000"',
         "test_keyset_invariant.TestVendoredSourcesAreUnmodified.test_schema_source_hash_is_pinned",
     ),
