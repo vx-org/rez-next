@@ -28,7 +28,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.95.0"
+rust-version = "1.99.0"
 authors = ["LongHao <hal.long@outlook.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/vx-org/rez-next"
