@@ -30,7 +30,7 @@ jobs:
       - uses: vx-org/vx@v0.9.38
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - run: vx cargo test --locked -p rez-next-runtime
       - run: vx just runtime-registry-check
@@ -63,7 +63,7 @@ jobs:
       - uses: vx-org/vx@v0.9.38
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - name: Verify public registry dependencies and adapter
         run: |

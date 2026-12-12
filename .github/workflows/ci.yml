@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
   CARGO_INCREMENTAL: 0
-  RUSTUP_TOOLCHAIN: 1.95.0
+  RUSTUP_TOOLCHAIN: 1.99.0
 
 jobs:
   toolchain-pins:
@@ -65,7 +65,7 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt
       - run: vx just fmt-check
@@ -80,7 +80,7 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
@@ -101,14 +101,14 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
       - run: vx just doc-check
         env:
           RUSTDOCFLAGS: "-D warnings"
 
   test-rust-1-95:
-    name: Test - Rust 1.95.0
+    name: Test - Rust 1.99.0
 
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -119,7 +119,7 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -137,7 +137,7 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: cli-e2e-v4
@@ -156,7 +156,7 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: semver-checks-v1
@@ -188,7 +188,7 @@ jobs:
           tools: "just"
           cache: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       # Restore only, never save: `cargo package` removes the unpacked tarball
       # directories under `target/package/` once verification finishes, and the
       # cache post step then races that cleanup and reports ENOENT errors on a
@@ -231,7 +231,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -252,7 +252,7 @@ jobs:
             os: windows-2022
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: ${{ matrix.target }}
       - run: cargo check --locked --release --target ${{ matrix.target }} --bin rez-next --bin rez
@@ -263,7 +263,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: x86_64-pc-windows-msvc
       - uses: actions/setup-python@v7
@@ -315,7 +315,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           targets: x86_64-pc-windows-gnu
       - run: rustup target add x86_64-pc-windows-gnu
@@ -344,7 +344,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@v2
@@ -371,7 +371,7 @@ jobs:
         python-version: ["3.9", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: python-binding-${{ matrix.python-version }}
@@ -427,7 +427,7 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.99.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: python-binding-windows
