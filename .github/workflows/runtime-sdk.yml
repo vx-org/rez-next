@@ -56,7 +56,7 @@ jobs:
         os: [ubuntu-22.04, windows-2022, macos-15]
     steps:
       - uses: actions/checkout@v7
-      - uses: vx-org/vx@d5ebd674ac95464372c1860d1655f30116dfb790
+      - uses: vx-org/vx@7e21e86914cc70ad3204a426f43745770d0ba378
         with:
           tools: "just"
           cache: ${{ matrix.os != 'windows-2022' }}
