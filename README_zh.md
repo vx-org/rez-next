@@ -1,9 +1,9 @@
 # rez-next
 
-[![Rust](https://img.shields.io/badge/rust-1.95+-orange.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.99.0+-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/loonghao/rez-next/ci.yml?branch=main)](https://github.com/vx-org/rez-next/actions)
-[![GitHub Release](https://img.shields.io/github/v/release/loonghao/rez-next)](https://github.com/vx-org/rez-next/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/vx-org/rez-next/ci.yml?branch=main)](https://github.com/vx-org/rez-next/actions)
+[![GitHub Release](https://img.shields.io/github/v/release/vx-org/rez-next)](https://github.com/vx-org/rez-next/releases)
 [![Crates.io](https://img.shields.io/crates/v/rez-next)](https://crates.io/crates/rez-next)
 [![Crates.io Downloads](https://img.shields.io/crates/d/rez-next)](https://crates.io/crates/rez-next)
 [![PyPI - Version](https://img.shields.io/pypi/v/rez-next)](https://pypi.org/project/rez-next/)
@@ -15,7 +15,7 @@
 
 一个以 Rust 实现常用 [Rez](https://github.com/AcademySoftwareFoundation/rez) 包管理工作流的高性能项目，并提供 Python 绑定。尚未支持的兼容接口会明确报错，不会伪造成功。支持范围、明确排除项、发布门禁和上线检查清单见[生产就绪说明](docs/production-readiness.md)。
 
-[English](README.md) | [中文](README_zh.md)
+[English](README.md) | [中文](README_zh.md) | [vx-org 生态](https://github.com/vx-org) | [llms.txt](llms.txt)
 
 ---
 
