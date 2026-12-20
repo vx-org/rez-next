@@ -1,9 +1,9 @@
 # rez-next
 
-[![Rust](https://img.shields.io/badge/rust-1.95+-orange.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.99.0+-orange.svg)](https://www.rust-lang.org)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/loonghao/rez-next/ci.yml?branch=main)](https://github.com/vx-org/rez-next/actions)
-[![GitHub Release](https://img.shields.io/github/v/release/loonghao/rez-next)](https://github.com/vx-org/rez-next/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/vx-org/rez-next/ci.yml?branch=main)](https://github.com/vx-org/rez-next/actions)
+[![GitHub Release](https://img.shields.io/github/v/release/vx-org/rez-next)](https://github.com/vx-org/rez-next/releases)
 [![Crates.io](https://img.shields.io/crates/v/rez-next)](https://crates.io/crates/rez-next)
 [![Crates.io Downloads](https://img.shields.io/crates/d/rez-next)](https://crates.io/crates/rez-next)
 [![PyPI - Version](https://img.shields.io/pypi/v/rez-next)](https://pypi.org/project/rez-next/)
@@ -15,7 +15,7 @@
 
 A high-performance Rust implementation of common [Rez](https://github.com/AcademySoftwareFoundation/rez) package-management workflows with Python bindings. Unsupported compatibility surfaces fail explicitly instead of reporting false success. See [Production readiness](docs/production-readiness.md) for the supported surface, exclusions, release gates, and adoption checklist.
 
-[English](README.md) | [中文](README_zh.md)
+[English](README.md) | [中文](README_zh.md) | [vx-org Ecosystem](https://github.com/vx-org) | [llms.txt](llms.txt)
 
 ---
 
