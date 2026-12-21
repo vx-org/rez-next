@@ -18,7 +18,6 @@ tracing = { workspace = true }
 
 # External dependencies
 toml = "1.0"
-json5 = "1.0"
 dirs = "7.0"
 once_cell = "1.19"
 
