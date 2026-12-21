@@ -206,20 +206,15 @@ impl Config {
                 file: path_str.clone(),
                 error: e.to_string(),
             })?
-        } else if path.extension().map(|e| e == "toml").unwrap_or(false) {
+        } else if extension.as_deref() == Some("toml") {
             let toml_value: toml::Value =
                 toml::from_str(&content).map_err(|e| ConfigError::ParseError {
                     file: path_str.clone(),
                     error: e.to_string(),
                 })?;
-            let toml_json_str =
-                json5::to_string(&toml_value).map_err(|e| ConfigError::ParseError {
-                    file: path_str.clone(),
-                    error: format!("TOML → JSON5 conversion failed: {e}"),
-                })?;
-            json5::from_str(&toml_json_str).map_err(|e| ConfigError::ParseError {
+            toml_to_json(toml_value).map_err(|error| ConfigError::ParseError {
                 file: path_str,
-                error: format!("JSON5 parse failed: {e}"),
+                error,
             })?
         } else {
             return Err(ConfigError::UnsupportedFormat(
@@ -468,6 +463,30 @@ print(json.dumps(result, separators=(",", ":"), sort_keys=True))
     })
 }
 
+/// Convert a parsed TOML value directly into a JSON value without an
+/// intermediate serialization round-trip.
+fn toml_to_json(value: toml::Value) -> Result<JsonValue, String> {
+    match value {
+        toml::Value::String(s) => Ok(JsonValue::String(s)),
+        toml::Value::Integer(i) => Ok(JsonValue::Number(i.into())),
+        toml::Value::Float(f) => serde_json::Number::from_f64(f)
+            .map(JsonValue::Number)
+            .ok_or_else(|| format!("non-finite float value in TOML config: {f}")),
+        toml::Value::Boolean(b) => Ok(JsonValue::Bool(b)),
+        toml::Value::Datetime(dt) => Ok(JsonValue::String(dt.to_string())),
+        toml::Value::Array(items) => items
+            .into_iter()
+            .map(toml_to_json)
+            .collect::<Result<Vec<_>, _>>()
+            .map(JsonValue::Array),
+        toml::Value::Table(table) => table
+            .into_iter()
+            .map(|(k, v)| toml_to_json(v).map(|v| (k, v)))
+            .collect::<Result<serde_json::Map<String, JsonValue>, _>>()
+            .map(JsonValue::Object),
+    }
+}
+
 /// Set a flat, `snake_case` key on a JSON object (e.g. `packages_path`).
 ///
 /// Underscores are part of the key name; only an explicit `.` in a key such as
@@ -623,6 +642,127 @@ mod tests {
         assert_eq!(config.get("b.d"), Some(&json!(3)));
         assert_eq!(config.get("b.e"), Some(&json!(5)));
         assert_eq!(config.get("f"), Some(&json!(6)));
+    }
+
+    #[test]
+    fn test_toml_config_file_is_loaded_case_insensitive() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let content = r#"
+default_shell = "bash"
+warn_on_lib_conflict = true
+build_thread_count = 8
+timeout_seconds = 1.5
+packages_path = ["/pkgs/a", "/pkgs/b"]
+updated_at = 2026-01-02T03:04:05Z
+release_date = 2026-01-02
+
+[plugins.release_vcs]
+tag_name = "v{version}"
+verify_clean = false
+"#;
+
+        for filename in ["rezconfig.toml", "rezconfig.TOML"] {
+            let path = dir.path().join(filename);
+            std::fs::write(&path, content).expect("write TOML config");
+
+            let mut config = Config::new();
+            config
+                .merge_file(&path, ConfigSource::Project)
+                .expect("TOML config must load");
+
+            assert_eq!(
+                config.get_string("default_shell"),
+                Some("bash".to_string()),
+                "{filename}"
+            );
+            assert_eq!(
+                config.get_bool("warn_on_lib_conflict"),
+                Some(true),
+                "{filename}"
+            );
+            assert_eq!(config.get_i64("build_thread_count"), Some(8), "{filename}");
+            assert_eq!(config.get_f64("timeout_seconds"), Some(1.5), "{filename}");
+            assert_eq!(
+                config.get("packages_path"),
+                Some(&json!(["/pkgs/a", "/pkgs/b"])),
+                "{filename}"
+            );
+            assert_eq!(
+                config.get_string("updated_at"),
+                Some("2026-01-02T03:04:05Z".to_string()),
+                "{filename}"
+            );
+            assert_eq!(
+                config.get_string("release_date"),
+                Some("2026-01-02".to_string()),
+                "{filename}"
+            );
+            assert_eq!(
+                config.get_string("plugins.release_vcs.tag_name"),
+                Some("v{version}".to_string()),
+                "{filename}"
+            );
+            assert_eq!(
+                config.get_bool("plugins.release_vcs.verify_clean"),
+                Some(false),
+                "{filename}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_invalid_toml_preserves_toml_parse_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("rezconfig.toml");
+        std::fs::write(&path, "packages_path = [\"unclosed\"\n").expect("write invalid TOML");
+
+        let mut config = Config::new();
+        let err = config
+            .merge_file(&path, ConfigSource::Project)
+            .expect_err("invalid TOML must fail");
+
+        match &err {
+            ConfigError::ParseError { file, error } => {
+                assert_eq!(file, &path.display().to_string());
+                assert!(
+                    error.contains("TOML parse error"),
+                    "expected raw TOML parse error, got: {error}"
+                );
+                assert!(
+                    !error.to_ascii_lowercase().contains("json5"),
+                    "error must not mention JSON5, got: {error}"
+                );
+            }
+            other => panic!("expected ParseError, got: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_toml_non_finite_float_returns_parse_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for raw in ["timeout = nan\n", "timeout = inf\n", "timeout = -inf\n"] {
+            let path = dir.path().join("rezconfig.toml");
+            std::fs::write(&path, raw).expect("write TOML");
+
+            let mut config = Config::new();
+            let err = config
+                .merge_file(&path, ConfigSource::Project)
+                .expect_err("non-finite float must fail conversion to JSON");
+
+            match &err {
+                ConfigError::ParseError { error, .. } => {
+                    assert!(
+                        error.contains("non-finite float"),
+                        "unexpected error for {raw:?}: {error}"
+                    );
+                    assert!(
+                        !error.to_ascii_lowercase().contains("json5"),
+                        "error must not mention JSON5, got: {error}"
+                    );
+                }
+                other => panic!("expected ParseError for {raw:?}, got: {other:?}"),
+            }
+        }
     }
 
     #[test]
