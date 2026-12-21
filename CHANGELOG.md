@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.4](https://github.com/vx-org/rez-next/compare/v0.4.3...v0.4.4) (2026-12-21)
+
+
+### 🐛 Bug Fixes
+
+* **config:** convert TOML values directly to JSON and match .toml case-insensitively ([feae1cf](https://github.com/vx-org/rez-next/commit/feae1cf4d4fdbc49969deb959bb6b600e74f81ce))
+* **config:** convert TOML values directly to JSON and match .toml case-insensitively ([63059c8](https://github.com/vx-org/rez-next/commit/63059c85a14d8e54500c6fadbd922eac21c1876a))
+
+
+### 📚 Documentation
+
+* **readme:** sync MSRV badge to 1.99.0 and fix vx-org badge URLs ([#425](https://github.com/vx-org/rez-next/issues/425)) ([84513e1](https://github.com/vx-org/rez-next/commit/84513e1d722b8844ccebf651c21d49f0ab7414e0))
+
 ## [0.4.3](https://github.com/vx-org/rez-next/compare/v0.4.2...v0.4.3) (2026-12-15)
 
 
