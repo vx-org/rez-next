@@ -42,11 +42,12 @@ async fn search_async(args: SearchArgs) -> RezCoreResult<()> {
         // Use default repositories from RezCoreConfig.
         add_default_repositories(&mut repo_manager).await?;
     } else {
-        let repository_paths = resolve_filesystem_paths(
-            args.repository
-                .iter()
-                .map(|path| path.to_string_lossy().into_owned()),
-        )?;
+        let raw_entries: Vec<String> = args
+            .repository
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        let repository_paths = resolve_filesystem_paths(&raw_entries)?;
         for path in &repository_paths {
             if !path.is_dir() {
                 return Err(rez_next_common::error::RezCoreError::Repository(format!(
@@ -55,11 +56,7 @@ async fn search_async(args: SearchArgs) -> RezCoreResult<()> {
                 )));
             }
         }
-        repo_manager = RepositoryManager::from_package_paths(
-            repository_paths
-                .iter()
-                .map(|path| path.to_string_lossy().into_owned()),
-        )?;
+        repo_manager = RepositoryManager::from_package_paths(raw_entries)?;
     }
 
     if !is_json_mode {
@@ -81,12 +78,7 @@ async fn search_async(args: SearchArgs) -> RezCoreResult<()> {
 /// Add default repositories from rez config
 async fn add_default_repositories(repo_manager: &mut RepositoryManager) -> RezCoreResult<()> {
     let config = RezCoreConfig::load();
-    let package_paths = resolve_filesystem_paths(config.packages_path.clone())?;
-    *repo_manager = RepositoryManager::from_package_paths(
-        package_paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned()),
-    )?;
+    *repo_manager = RepositoryManager::from_package_paths(config.packages_path.clone())?;
     Ok(())
 }
 
@@ -225,5 +217,17 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("memory"), "message: {message}");
         assert!(message.contains("memory@local"), "message: {message}");
+    }
+
+    #[test]
+    fn test_search_missing_explicit_filesystem_at_entry_reports_missing_path() {
+        let args = base_search_args(vec![std::path::PathBuf::from("filesystem@missing@v1")]);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let err = rt.block_on(search_async(args)).unwrap_err();
+        let message = err.to_string();
+        assert!(
+            message.contains("Repository path does not exist: missing@v1"),
+            "message: {message}"
+        );
     }
 }

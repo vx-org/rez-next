@@ -6,7 +6,6 @@ use clap::Args;
 use rez_next_common::{RezCoreError, error::RezCoreResult};
 use rez_next_context::{ContextSerializer, ResolvedContext};
 use rez_next_package::{Package, PackageSerializer};
-use rez_next_repository::package_repository::spec::resolve_filesystem_paths;
 use rez_next_repository::simple_repository::RepositoryManager;
 use std::path::Path;
 
@@ -156,12 +155,7 @@ where
         (spec, None)
     };
 
-    let paths = resolve_filesystem_paths(packages_path)?;
-    let repo_manager = RepositoryManager::from_package_paths(
-        paths
-            .into_iter()
-            .map(|path| path.to_string_lossy().into_owned()),
-    )?;
+    let repo_manager = RepositoryManager::from_package_paths(packages_path)?;
 
     let rt = tokio::runtime::Runtime::new().map_err(|e| RezCoreError::Repository(e.to_string()))?;
 
@@ -453,6 +447,19 @@ mod tests {
         let message = err.to_string();
         assert!(message.contains("memory"), "message: {message}");
         assert!(message.contains("memory@local"), "message: {message}");
+    }
+
+    #[test]
+    fn test_load_package_from_paths_skips_missing_explicit_filesystem_at_entry() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pkg_dir = tmp.path().join("demo").join("1.0.0");
+        create_package_dir(&pkg_dir, "name = \"demo\"\nversion = \"1.0.0\"\n");
+
+        let valid_entry = format!("filesystem@{}", tmp.path().to_string_lossy());
+        let pkg = load_package_from_paths("demo", ["filesystem@missing@v1", valid_entry.as_str()])
+            .unwrap();
+        assert_eq!(pkg.name, "demo");
+        assert_eq!(pkg.version.as_ref().map(|v| v.as_str()), Some("1.0.0"));
     }
 
     // ── Phase 99: view command package.py parse and display tests ────────────
