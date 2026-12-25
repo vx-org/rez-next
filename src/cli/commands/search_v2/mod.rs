@@ -14,10 +14,9 @@ mod types;
 
 pub use types::{SearchArgs, SearchResult};
 
-use crate::cli::utils::expand_home_path;
 use rez_next_common::{config::RezCoreConfig, error::RezCoreResult};
+use rez_next_repository::package_repository::spec::resolve_filesystem_paths;
 use rez_next_repository::simple_repository::RepositoryManager;
-use std::path::Path;
 
 /// Execute the search command
 pub fn execute(args: SearchArgs) -> RezCoreResult<()> {
@@ -43,23 +42,21 @@ async fn search_async(args: SearchArgs) -> RezCoreResult<()> {
         // Use default repositories from RezCoreConfig.
         add_default_repositories(&mut repo_manager).await?;
     } else {
-        let repository_paths: Vec<String> = args
+        let raw_entries: Vec<String> = args
             .repository
             .iter()
-            .map(|path| {
-                expand_home_path(&path.to_string_lossy())
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|path| path.to_string_lossy().into_owned())
             .collect();
+        let repository_paths = resolve_filesystem_paths(&raw_entries)?;
         for path in &repository_paths {
-            if !Path::new(path).is_dir() {
+            if !path.is_dir() {
                 return Err(rez_next_common::error::RezCoreError::Repository(format!(
-                    "Repository path does not exist: {path}"
+                    "Repository path does not exist: {}",
+                    path.display()
                 )));
             }
         }
-        repo_manager = RepositoryManager::from_package_paths(repository_paths)?;
+        repo_manager = RepositoryManager::from_package_paths(raw_entries)?;
     }
 
     if !is_json_mode {
@@ -81,12 +78,7 @@ async fn search_async(args: SearchArgs) -> RezCoreResult<()> {
 /// Add default repositories from rez config
 async fn add_default_repositories(repo_manager: &mut RepositoryManager) -> RezCoreResult<()> {
     let config = RezCoreConfig::load();
-    *repo_manager = RepositoryManager::from_package_paths(
-        config
-            .packages_path
-            .iter()
-            .map(|path| expand_home_path(path).to_string_lossy().into_owned()),
-    )?;
+    *repo_manager = RepositoryManager::from_package_paths(config.packages_path.clone())?;
     Ok(())
 }
 
@@ -165,5 +157,77 @@ mod tests {
             has_variant: None,
         };
         assert_eq!(args.search_type, "family");
+    }
+
+    fn base_search_args(repository: Vec<std::path::PathBuf>) -> SearchArgs {
+        SearchArgs {
+            query: "demo".to_string(),
+            repository,
+            description: false,
+            tools: false,
+            requirements: false,
+            case_sensitive: false,
+            regex: false,
+            latest_only: false,
+            limit: 50,
+            format: "json".to_string(),
+            sort: "name".to_string(),
+            verbose: false,
+            newer_than: None,
+            older_than: None,
+            search_type: "package".to_string(),
+            has_variant: None,
+        }
+    }
+
+    #[test]
+    fn test_search_accepts_filesystem_repository_spec() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pkg_dir = tmp.path().join("demo").join("1.0.0");
+        std::fs::create_dir_all(&pkg_dir).unwrap();
+        std::fs::write(
+            pkg_dir.join("package.py"),
+            "name = \"demo\"\nversion = \"1.0.0\"\n",
+        )
+        .unwrap();
+
+        let args = base_search_args(vec![std::path::PathBuf::from(format!(
+            "filesystem@{}",
+            tmp.path().to_string_lossy()
+        ))]);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(search_async(args)).unwrap();
+    }
+
+    #[test]
+    fn test_search_rejects_unknown_repository_type() {
+        let args = base_search_args(vec![std::path::PathBuf::from("server@host/path")]);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let err = rt.block_on(search_async(args)).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("server"), "message: {message}");
+        assert!(message.contains("server@host/path"), "message: {message}");
+    }
+
+    #[test]
+    fn test_search_rejects_unimplemented_repository_type() {
+        let args = base_search_args(vec![std::path::PathBuf::from("memory@local")]);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let err = rt.block_on(search_async(args)).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("memory"), "message: {message}");
+        assert!(message.contains("memory@local"), "message: {message}");
+    }
+
+    #[test]
+    fn test_search_missing_explicit_filesystem_at_entry_reports_missing_path() {
+        let args = base_search_args(vec![std::path::PathBuf::from("filesystem@missing@v1")]);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let err = rt.block_on(search_async(args)).unwrap_err();
+        let message = err.to_string();
+        assert!(
+            message.contains("Repository path does not exist: missing@v1"),
+            "message: {message}"
+        );
     }
 }

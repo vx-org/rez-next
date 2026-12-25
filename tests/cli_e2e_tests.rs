@@ -835,6 +835,139 @@ fn test_search_with_latest_only() {
     );
 }
 
+#[test]
+fn test_search_accepts_typed_filesystem_repository_spec() {
+    skip_no_bin!();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = make_test_repo(tmp.path());
+    let typed_repo = format!("filesystem@{}", repo.to_string_lossy());
+    let out = rez_ok(&[
+        "search",
+        "python",
+        "--repository",
+        &typed_repo,
+        "--format",
+        "json",
+    ]);
+    let parsed: serde_json::Value =
+        serde_json::from_str(&out).expect("search --format json should produce valid JSON");
+    assert!(
+        parsed.as_array().is_some_and(|items| !items.is_empty()),
+        "expected typed filesystem repository search to return python packages: {out}"
+    );
+}
+
+#[test]
+fn test_search_rejects_unknown_repository_type() {
+    skip_no_bin!();
+    let (stdout, stderr, code) =
+        rez_output(&["search", "python", "--repository", "server@host/path"]);
+    assert_ne!(
+        code,
+        Some(0),
+        "search with unknown repository type should fail: stdout={stdout} stderr={stderr}"
+    );
+    let combined = format!("{stdout}{stderr}");
+    assert!(
+        combined.contains("server") && combined.contains("unrecognized repository type"),
+        "expected explicit unknown repository type error: {combined}"
+    );
+}
+
+#[test]
+fn test_search_default_packages_path_rejects_unknown_repository_type() {
+    skip_no_bin!();
+    let output = Command::new(cli_e2e_helpers::rez_next_bin())
+        .args(["search", "python"])
+        .env("REZ_PACKAGES_PATH", "server@host/path")
+        .output()
+        .expect("rez-next search should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "search with unknown REZ_PACKAGES_PATH type should fail: stdout={stdout} stderr={stderr}"
+    );
+    let combined = format!("{stdout}{stderr}");
+    assert!(
+        combined.contains("server") && combined.contains("unrecognized repository type"),
+        "expected explicit unknown repository type error: {combined}"
+    );
+}
+
+#[test]
+fn test_search_default_packages_path_accepts_typed_filesystem_spec() {
+    skip_no_bin!();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = make_test_repo(tmp.path());
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let packages_path = format!(
+        "filesystem@missing@v1{separator}filesystem@{}",
+        repo.to_string_lossy()
+    );
+    let output = Command::new(cli_e2e_helpers::rez_next_bin())
+        .args(["search", "python", "--format", "json"])
+        .env("REZ_PACKAGES_PATH", &packages_path)
+        .output()
+        .expect("rez-next search should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "search with filesystem@ REZ_PACKAGES_PATH should succeed: stdout={stdout} stderr={stderr}"
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&stdout).expect("search --format json should produce valid JSON");
+    assert!(
+        parsed.as_array().is_some_and(|items| !items.is_empty()),
+        "expected python packages in search output: {stdout}"
+    );
+}
+
+#[test]
+fn test_search_preserves_explicit_filesystem_prefix_when_location_contains_at() {
+    skip_no_bin!();
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_named_repo = tmp.path().join("memory@local");
+    write_package(&memory_named_repo, "demo", "1.0.0", "");
+    let fs_named_repo = tmp.path().join("filesystem@pkgs");
+    write_package(&fs_named_repo, "nested", "2.0.0", "");
+    let decoy_repo = tmp.path().join("pkgs");
+    write_package(&decoy_repo, "wrong", "9.9.9", "");
+
+    for (spec, expected_name) in [
+        ("filesystem@memory@local", "demo"),
+        ("filesystem@filesystem@pkgs", "nested"),
+    ] {
+        let output = Command::new(cli_e2e_helpers::rez_next_bin())
+            .args([
+                "search",
+                expected_name,
+                "--repository",
+                spec,
+                "--format",
+                "json",
+            ])
+            .current_dir(tmp.path())
+            .output()
+            .expect("rez-next search should run");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "search with {spec} should succeed: stdout={stdout} stderr={stderr}"
+        );
+        let parsed: serde_json::Value =
+            serde_json::from_str(&stdout).expect("search --format json should produce valid JSON");
+        assert!(
+            parsed
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["name"] == expected_name)),
+            "expected {expected_name} from {spec}: {stdout}"
+        );
+    }
+}
+
 // ── solve ─────────────────────────────────────────────────────────────────────
 
 #[test]
@@ -915,6 +1048,86 @@ fn test_view_package_in_repo() {
         out.contains("version: 3.11.0"),
         "view should render the exact package version from the package directory: {out}"
     );
+}
+
+#[test]
+fn test_view_accepts_typed_filesystem_packages_path() {
+    skip_no_bin!();
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = make_test_repo(tmp.path());
+    let typed_repo = format!("filesystem@{}", repo.to_string_lossy());
+    let output = Command::new(cli_e2e_helpers::rez_next_bin())
+        .args(["view", "python-3.11.0", "--brief"])
+        .env("REZ_PACKAGES_PATH", &typed_repo)
+        .output()
+        .expect("rez-next view should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "view with filesystem@ REZ_PACKAGES_PATH should succeed: stdout={stdout} stderr={stderr}"
+    );
+    assert!(stdout.contains("name: python"), "stdout={stdout}");
+    assert!(stdout.contains("version: 3.11.0"), "stdout={stdout}");
+}
+
+#[test]
+fn test_view_rejects_unknown_repository_type() {
+    skip_no_bin!();
+    let output = Command::new(cli_e2e_helpers::rez_next_bin())
+        .args(["view", "demo"])
+        .env("REZ_PACKAGES_PATH", "server@host/path")
+        .output()
+        .expect("rez-next view should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "view with unknown REZ_PACKAGES_PATH type should fail: stdout={stdout} stderr={stderr}"
+    );
+    let combined = format!("{stdout}{stderr}");
+    assert!(
+        combined.contains("server") && combined.contains("unrecognized repository type"),
+        "expected explicit unknown repository type error: {combined}"
+    );
+}
+
+#[test]
+fn test_view_preserves_explicit_filesystem_prefix_when_location_contains_at() {
+    skip_no_bin!();
+    let tmp = tempfile::tempdir().unwrap();
+    let memory_named_repo = tmp.path().join("memory@local");
+    write_package(&memory_named_repo, "demo", "1.0.0", "");
+    let fs_named_repo = tmp.path().join("filesystem@pkgs");
+    write_package(&fs_named_repo, "nested", "2.0.0", "");
+    let decoy_repo = tmp.path().join("pkgs");
+    write_package(&decoy_repo, "nested", "9.9.9", "");
+
+    for (spec, pkg_name, expected_version) in [
+        ("filesystem@memory@local", "demo", "1.0.0"),
+        ("filesystem@filesystem@pkgs", "nested", "2.0.0"),
+    ] {
+        let output = Command::new(cli_e2e_helpers::rez_next_bin())
+            .args(["view", pkg_name, "--brief"])
+            .current_dir(tmp.path())
+            .env("REZ_PACKAGES_PATH", spec)
+            .output()
+            .expect("rez-next view should run");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "view with REZ_PACKAGES_PATH={spec} should succeed: stdout={stdout} stderr={stderr}"
+        );
+        assert!(
+            stdout.contains(&format!("name: {pkg_name}")),
+            "stdout={stdout}"
+        );
+        assert!(
+            stdout.contains(&format!("version: {expected_version}")),
+            "stdout={stdout}"
+        );
+    }
 }
 
 // ── bundle ────────────────────────────────────────────────────────────────────

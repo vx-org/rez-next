@@ -2,11 +2,11 @@
 //!
 //! Implementation of the `rez view` command for viewing package information.
 
-use crate::cli::utils::expand_home_path;
 use clap::Args;
 use rez_next_common::{RezCoreError, error::RezCoreResult};
 use rez_next_context::{ContextSerializer, ResolvedContext};
 use rez_next_package::{Package, PackageSerializer};
+use rez_next_repository::simple_repository::RepositoryManager;
 use std::path::Path;
 
 /// Arguments for the view command
@@ -128,8 +128,17 @@ fn load_package_from_directory(dir_path: &Path) -> RezCoreResult<Package> {
 /// Load package from configured repositories by name (and optional version)
 fn load_package_from_repos(spec: &str) -> RezCoreResult<Package> {
     use rez_next_common::config::RezCoreConfig;
-    use rez_next_repository::simple_repository::RepositoryManager;
 
+    let config = RezCoreConfig::load();
+    load_package_from_paths(spec, config.packages_path)
+}
+
+/// Load package from explicit repository specs by name (and optional version)
+fn load_package_from_paths<I, S>(spec: &str, packages_path: I) -> RezCoreResult<Package>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
     // Parse "name" or "name-version" spec
     let (pkg_name, version_str) = if let Some(pos) = spec.rfind('-') {
         let candidate_ver = &spec[pos + 1..];
@@ -146,13 +155,7 @@ fn load_package_from_repos(spec: &str) -> RezCoreResult<Package> {
         (spec, None)
     };
 
-    let config = RezCoreConfig::load();
-    let paths = config
-        .packages_path
-        .iter()
-        .map(|path| expand_home_path(path).to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    let repo_manager = RepositoryManager::from_package_paths(paths)?;
+    let repo_manager = RepositoryManager::from_package_paths(packages_path)?;
 
     let rt = tokio::runtime::Runtime::new().map_err(|e| RezCoreError::Repository(e.to_string()))?;
 
@@ -416,9 +419,47 @@ mod tests {
     }
 
     #[test]
-    fn test_expand_home_path_no_tilde() {
-        let path = expand_home_path("/usr/local/packages");
-        assert_eq!(path.to_string_lossy(), "/usr/local/packages");
+    fn test_load_package_from_paths_accepts_filesystem_spec() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pkg_dir = tmp.path().join("demo").join("1.2.3");
+        create_package_dir(
+            &pkg_dir,
+            "name = \"demo\"\nversion = \"1.2.3\"\ndescription = \"Typed repo\"\n",
+        );
+
+        let entry = format!("filesystem@{}", tmp.path().to_string_lossy());
+        let pkg = load_package_from_paths("demo-1.2.3", [entry]).unwrap();
+        assert_eq!(pkg.name, "demo");
+        assert_eq!(pkg.version.as_ref().map(|v| v.as_str()), Some("1.2.3"));
+    }
+
+    #[test]
+    fn test_load_package_from_paths_rejects_unknown_repo_type() {
+        let err = load_package_from_paths("demo", ["server@host/path"]).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("server"), "message: {message}");
+        assert!(message.contains("server@host/path"), "message: {message}");
+    }
+
+    #[test]
+    fn test_load_package_from_paths_rejects_unimplemented_repo_type() {
+        let err = load_package_from_paths("demo", ["memory@local"]).unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("memory"), "message: {message}");
+        assert!(message.contains("memory@local"), "message: {message}");
+    }
+
+    #[test]
+    fn test_load_package_from_paths_skips_missing_explicit_filesystem_at_entry() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let pkg_dir = tmp.path().join("demo").join("1.0.0");
+        create_package_dir(&pkg_dir, "name = \"demo\"\nversion = \"1.0.0\"\n");
+
+        let valid_entry = format!("filesystem@{}", tmp.path().to_string_lossy());
+        let pkg = load_package_from_paths("demo", ["filesystem@missing@v1", valid_entry.as_str()])
+            .unwrap();
+        assert_eq!(pkg.name, "demo");
+        assert_eq!(pkg.version.as_ref().map(|v| v.as_str()), Some("1.0.0"));
     }
 
     // ── Phase 99: view command package.py parse and display tests ────────────
