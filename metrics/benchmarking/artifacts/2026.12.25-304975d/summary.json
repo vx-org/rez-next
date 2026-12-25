@@ -1,0 +1,8 @@
+{
+  "timestamp": "2026-12-25 21:10 UTC",
+  "commit": "304975d",
+  "platform": "Linux-7.0.0-1024-azure",
+  "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+  "regressions": [],
+  "bench_count": 222
+}
