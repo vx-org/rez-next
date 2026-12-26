@@ -2,8 +2,189 @@
 
 use rez_next_common::RezCoreError;
 use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
 
 const DEFERRED_PREFIX: &str = "__rez_next_deferred__\t";
+
+const DIRECTORY_PREFIX: &str = "__rez_next_append_entries__\t";
+
+const PYTHON_PREFIX: &str = "__rez_next_python_hook__\t";
+
+/// Explicit host opt-in. Never infer permission from a package, a parent
+/// environment passed to a solve, or the contents of a saved context.
+pub const TRUSTED_PYTHON: &str = "REZ_NEXT_TRUSTED_PYTHON";
+
+/// A reference to a function in the package definition. The command stream
+/// contains no executable Python source, including after context serialization.
+pub struct PythonHook<'a> {
+    pub phase: &'a str,
+    fingerprint: &'a str,
+}
+
+impl<'a> PythonHook<'a> {
+    pub(crate) fn encode(phase: &str, source: &str) -> String {
+        format!("{PYTHON_PREFIX}{phase}\t{}", Self::fingerprint(source))
+    }
+
+    fn fingerprint(source: &str) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(source.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// A change to the definition invalidates both the metadata and its hooks.
+    pub fn matches(&self, source: &str) -> bool {
+        self.fingerprint == Self::fingerprint(source)
+    }
+
+    pub fn decode(commands: &'a str) -> Result<Option<Self>, RezCoreError> {
+        let Some(reference) = commands.strip_prefix(PYTHON_PREFIX) else {
+            return Ok(None);
+        };
+        if let Some((phase @ ("pre_commands" | "commands" | "post_commands"), fingerprint)) =
+            reference.split_once('\t')
+            && fingerprint.len() == 64
+            && fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Ok(Some(Self { phase, fingerprint }));
+        }
+        Err(RezCoreError::PackageParse(
+            "Invalid Python hook reference".into(),
+        ))
+    }
+}
+
+/// Full-package queries must not return a declaration as a native Rex program.
+pub fn check_python_hooks(package: &crate::Package) -> Result<(), RezCoreError> {
+    for commands in [
+        &package.pre_commands,
+        &package.commands,
+        &package.post_commands,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(hook) = PythonHook::decode(commands)?
+            && std::env::var_os(TRUSTED_PYTHON).is_none_or(|path| path.is_empty())
+        {
+            return Err(RezCoreError::Repository(format!(
+                "Unsupported Python {} in {}. For trusted repositories only, set {TRUSTED_PYTHON} to an absolute Python interpreter path",
+                hook.phase,
+                package.qualified_name()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// A path-list append that needs the selected variant's actual install root.
+/// The encoded command contains data only. No Python code is evaluated.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct DirectoryAppend {
+    variable: String,
+    components: Vec<String>,
+}
+
+impl DirectoryAppend {
+    pub(crate) fn new(variable: &str, template: &str) -> Option<Self> {
+        let directory = Path::new(template);
+        let relative = directory
+            .strip_prefix("{this.root}")
+            .or_else(|_| directory.strip_prefix("{root}"))
+            .ok()?;
+        let components = relative
+            .components()
+            .map(|component| {
+                if let Component::Normal(name) = component {
+                    name.to_str().map(str::to_owned)
+                } else {
+                    None
+                }
+            })
+            .collect::<Option<_>>()?;
+        Some(Self {
+            variable: variable.to_owned(),
+            components,
+        })
+    }
+
+    pub(crate) fn encode(&self) -> Result<String, RezCoreError> {
+        Ok(format!(
+            "{DIRECTORY_PREFIX}{}",
+            serde_json::to_string(self)?
+        ))
+    }
+
+    /// Split at a complete deferred instruction, retaining ordinary Rex blocks.
+    pub fn split_next(commands: &str) -> Result<Option<(&str, Self, &str)>, RezCoreError> {
+        if !commands.contains(DIRECTORY_PREFIX) {
+            return Ok(None);
+        }
+        let mut offset = 0;
+        for line in commands.split_inclusive('\n') {
+            if let Some(json) = line.strip_prefix(DIRECTORY_PREFIX) {
+                let append: Self = serde_json::from_str(json)?;
+                return Ok(Some((
+                    &commands[..offset],
+                    append,
+                    &commands[offset + line.len()..],
+                )));
+            }
+            offset += line.len();
+        }
+        Ok(None)
+    }
+
+    /// Expand against the selected installation. Directory names remain path
+    /// data and are never interpolated into executable Rex source.
+    pub fn entries(self, root: &Path) -> Result<(String, Vec<PathBuf>), RezCoreError> {
+        if self.variable.is_empty()
+            || !self
+                .variable
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            return Err(RezCoreError::PackageParse(
+                "Invalid environment variable in directory append".into(),
+            ));
+        }
+        let mut directory = root.to_path_buf();
+        for part in self.components {
+            if !matches!(
+                Path::new(&part).components().collect::<Vec<_>>().as_slice(),
+                [Component::Normal(_)]
+            ) || part.contains(['/', '\\'])
+            {
+                return Err(RezCoreError::PackageParse(
+                    "Invalid package directory component".into(),
+                ));
+            }
+            directory.push(part);
+        }
+        let invalid = |error: std::io::Error| {
+            RezCoreError::ExecutionError(format!(
+                "Cannot list package directory {}: {error}",
+                directory.display()
+            ))
+        };
+        if !directory
+            .canonicalize()
+            .map_err(invalid)?
+            .starts_with(root.canonicalize().map_err(invalid)?)
+        {
+            return Err(RezCoreError::ExecutionError(
+                "Directory append must stay under the package root".into(),
+            ));
+        }
+        let entries = std::fs::read_dir(&directory)
+            .map_err(invalid)?
+            .map(|entry| entry.map(|entry| entry.path()).map_err(invalid))
+            .collect::<Result<_, _>>()?;
+        Ok((self.variable, entries))
+    }
+}
 
 pub fn defer_resolve_membership(
     commands: &str,

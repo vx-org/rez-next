@@ -19,6 +19,7 @@ extension-module = ["pyo3/extension-module"]
 git = ["rez-next-build/git"]
 
 [dependencies]
+rez-next-runtime = { version = "0.4.4", path = "../rez-next-runtime", default-features = false } # x-release-please-version
 rez-next-common = { version = "0.4.4", path = "../rez-next-common" } # x-release-please-version
 rez-next-version = { version = "0.4.4", path = "../rez-next-version" } # x-release-please-version
 rez-next-package = { version = "0.4.4", path = "../rez-next-package" } # x-release-please-version

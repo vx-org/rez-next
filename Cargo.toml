@@ -23,6 +23,7 @@ members = [
 ]
 exclude = [
     "examples/rez-lsp-integration",
+    "sdk",
 ]
 resolver = "2"
 
@@ -234,6 +235,11 @@ panic = "abort"
 inherits = "release"
 debug = true
 lto = false
+
+# Keep workspace debugging intact. Third-party debug symbols dominate link
+# and disk costs when iterating on the CLI, tests and Python extension.
+[profile.dev.package."*"]
+debug = false
 
 # [profile.test]
 # stack-size is managed per-test via RUST_MIN_STACK=8388608 environment variable

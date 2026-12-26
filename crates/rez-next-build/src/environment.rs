@@ -566,13 +566,23 @@ mod tests {
         let base = PathBuf::from("/tmp/build");
         let mut env = BuildEnvironment::new(&pkg, &base, None).unwrap();
         let host = SystemInfo::detect();
+        // Build plugins consume normalized target names. Rez package requests
+        // use the native platform.machine() spelling on Windows.
+        let target_arch = match host.arch.as_str() {
+            "AMD64" => "x86_64",
+            "ARM64" => "arm_64",
+            other => other,
+        };
 
         let vars = env.get_env_vars();
-        assert_eq!(vars.get("REZ_BUILD_TARGET_ARCH"), Some(&host.arch));
+        assert_eq!(
+            vars.get("REZ_BUILD_TARGET_ARCH").map(String::as_str),
+            Some(target_arch)
+        );
         assert_eq!(vars.get("REZ_BUILD_TARGET_OS"), Some(&host.os));
         assert_eq!(
             vars.get("REZ_BUILD_TARGET_PLATFORM"),
-            Some(&format!("{}-{}", host.platform, host.arch))
+            Some(&format!("{}-{target_arch}", host.platform))
         );
 
         env.set_variant_env(

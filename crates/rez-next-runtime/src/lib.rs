@@ -4,7 +4,7 @@
 //! reuses rez-next's repository manager, strict dependency solver, materialized
 //! packages and environment manager.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
@@ -13,18 +13,22 @@ use std::sync::Arc;
 use thiserror::Error;
 
 use rez_next_common::{RezCoreError, windows_process_environment};
-use rez_next_context::{ContextConfig, ContextStatus, EnvironmentManager, ResolvedContext};
+use rez_next_context::{ContextConfig, ContextStatus, ResolvedContext};
 use rez_next_package::{PackageRequirement, Requirement, VersionConstraint};
 use rez_next_repository::RepositoryManager;
 use rez_next_solver::{DependencyResolver, SolverConfig};
-use rez_next_version::{Version, VersionRange};
+use rez_next_version::Version;
 
+mod completion;
 mod installation_plan;
 mod repository;
+mod session;
+mod snapshot;
 
+pub use completion::{CompletionIndex, PackageCompletion};
 pub use installation_plan::{InstallationPlan, InstallationPlanError};
-
-use repository::RuntimeRepository;
+pub use session::RuntimeSession;
+pub use snapshot::{EnvironmentSnapshot, ResolvedPackage};
 
 /// Structured failures returned by the runtime integration boundary.
 #[derive(Debug, Error)]
@@ -91,95 +95,6 @@ pub struct RuntimeTarget {
     architecture: String,
 }
 
-#[derive(Default)]
-struct EphemeralRanges {
-    positive: Option<VersionRange>,
-    excluded: Vec<VersionRange>,
-}
-
-struct ResolvedEphemeral {
-    name: String,
-    range: VersionRange,
-}
-
-impl ResolvedEphemeral {
-    fn as_package_requirement(&self) -> PackageRequirement {
-        let version_spec = if self.range.is_any() {
-            None
-        } else {
-            Some(self.range.as_str().to_string())
-        };
-        PackageRequirement {
-            name: self.name.clone(),
-            version_spec,
-            weak: false,
-            conflict: false,
-        }
-    }
-}
-
-fn resolve_ephemeral_requirements(
-    requirements: Vec<Requirement>,
-) -> Result<(Vec<Requirement>, Vec<ResolvedEphemeral>), RezRuntimeError> {
-    let mut regular = Vec::new();
-    let mut grouped: BTreeMap<String, EphemeralRanges> = BTreeMap::new();
-
-    for requirement in requirements {
-        if !requirement.name.starts_with('.') {
-            regular.push(requirement);
-            continue;
-        }
-
-        let range = match &requirement.version_constraint {
-            None | Some(VersionConstraint::Any) => VersionRange::any(),
-            Some(VersionConstraint::Prefix(version)) => VersionRange::parse(version.as_str())
-                .map_err(|error| {
-                    RezRuntimeError::Resolve(RezCoreError::RequirementParse(format!(
-                        "Invalid ephemeral request '{}': {error}",
-                        requirement
-                    )))
-                })?,
-            Some(constraint) => VersionRange::parse(&constraint.to_string()).map_err(|error| {
-                RezRuntimeError::Resolve(RezCoreError::RequirementParse(format!(
-                    "Invalid ephemeral request '{}': {error}",
-                    requirement
-                )))
-            })?,
-        };
-        let ranges = grouped.entry(requirement.name.clone()).or_default();
-        if requirement.conflict {
-            ranges.excluded.push(range);
-        } else {
-            ranges.positive = Some(match ranges.positive.take() {
-                Some(current) => current.intersect(&range).ok_or_else(|| {
-                    RezRuntimeError::Resolve(RezCoreError::Solver(format!(
-                        "Ephemeral request '{}' has incompatible ranges",
-                        requirement.name
-                    )))
-                })?,
-                None => range,
-            });
-        }
-    }
-
-    let mut resolved = Vec::new();
-    for (name, ranges) in grouped {
-        let Some(mut range) = ranges.positive else {
-            continue;
-        };
-        for excluded in ranges.excluded {
-            range = range.subtract(&excluded).ok_or_else(|| {
-                RezRuntimeError::Resolve(RezCoreError::Solver(format!(
-                    "Ephemeral request '{name}' is fully excluded"
-                )))
-            })?;
-        }
-        resolved.push(ResolvedEphemeral { name, range });
-    }
-
-    Ok((regular, resolved))
-}
-
 impl RuntimeTarget {
     fn new(platform: &str, architecture: &str) -> Result<Self, RezRuntimeError> {
         let original_platform = platform.trim();
@@ -226,6 +141,7 @@ pub struct RezRuntime {
     context_config: ContextConfig,
     parent_environment: Option<HashMap<String, String>>,
     target: Option<RuntimeTarget>,
+    follow_links: bool,
 }
 
 impl RezRuntime {
@@ -259,7 +175,17 @@ impl RezRuntime {
             context_config: ContextConfig::default(),
             parent_environment: None,
             target: None,
+            follow_links: false,
         })
+    }
+
+    /// Allow linked family and version directories in a trusted development
+    /// repository. The default leaves links outside bundle discovery. A link
+    /// may point outside the repository, so explicitly trust its target first.
+    #[must_use]
+    pub fn with_package_links(mut self, follow_links: bool) -> Self {
+        self.follow_links = follow_links;
+        self
     }
 
     /// Resolve for an explicit Rez platform and architecture.
@@ -307,9 +233,34 @@ impl RezRuntime {
         self
     }
 
-    /// Resolve requirements strictly and export their generated environment.
+    /// Start a reusable, lazily populated view for editors and other long-lived clients.
+    #[must_use]
+    pub fn session(&self) -> RuntimeSession {
+        RuntimeSession::new(self.clone())
+    }
+
+    /// Resolve requirements strictly against fresh repository contents.
     pub async fn resolve<I, S>(
         &self,
+        requirements: I,
+    ) -> Result<ResolvedEnvironment, RezRuntimeError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.resolve_in(Arc::new(self.repositories()), requirements)
+            .await
+    }
+
+    fn repositories(&self) -> RepositoryManager {
+        let mut repositories = RepositoryManager::new();
+        repository::add_repositories(&mut repositories, &self.package_paths, self.follow_links);
+        repositories
+    }
+
+    async fn resolve_in<I, S>(
+        &self,
+        repositories: Arc<RepositoryManager>,
         requirements: I,
     ) -> Result<ResolvedEnvironment, RezRuntimeError>
     where
@@ -375,37 +326,34 @@ impl RezRuntime {
         }
         package_requirements.extend(requested);
         solver_requirements.extend(requested_solver_requirements);
-        let (solver_requirements, resolved_ephemerals) =
-            resolve_ephemeral_requirements(solver_requirements)?;
-
-        let mut repositories = RepositoryManager::new();
-        for (index, path) in self.package_paths.iter().enumerate() {
-            repositories.add_repository(Box::new(
-                RuntimeRepository::new(path, format!("repository_{index}"))
-                    .await
-                    .map_err(RezRuntimeError::Repository)?,
-            ));
-        }
         for requirement in &package_requirements {
             if requirement.conflict || requirement.weak || requirement.name.starts_with('.') {
                 continue;
             }
-            if repositories
-                .find_packages(&requirement.name)
+            let candidates = repositories
+                .find_candidates(&requirement.name)
                 .await
-                .map_err(RezRuntimeError::Repository)?
-                .is_empty()
-            {
+                .map_err(RezRuntimeError::Repository)?;
+            if candidates.is_empty() {
                 return Err(RezRuntimeError::MissingPackage {
                     requirement: requirement.to_string(),
                 });
             }
+            // Preserve the repository error for declaration-only families.
+            // Mixed families must be filtered by the solver first.
+            if let Err(error) =
+                rez_next_package::deferred_commands::check_python_hooks(&candidates[0])
+                && candidates[1..].iter().all(|package| {
+                    rez_next_package::deferred_commands::check_python_hooks(package).is_err()
+                })
+            {
+                return Err(RezRuntimeError::Repository(error));
+            }
         }
-        let resolution =
-            DependencyResolver::new(Arc::new(repositories), self.solver_config.clone())
-                .resolve_with_ephemerals(solver_requirements)
-                .await
-                .map_err(RezRuntimeError::Resolve)?;
+        let resolution = DependencyResolver::new(repositories, self.solver_config.clone())
+            .resolve_with_ephemerals(solver_requirements)
+            .await
+            .map_err(RezRuntimeError::Resolve)?;
 
         let mut context = ResolvedContext::from_requirements(package_requirements);
         context.config = self.context_config.clone();
@@ -417,9 +365,10 @@ impl RezRuntime {
             .collect::<Result<Vec<_>, _>>()
             .map_err(RezRuntimeError::Resolve)?;
         context.set_resolved_ephemerals(
-            resolved_ephemerals
+            resolution
+                .resolved_ephemerals
                 .iter()
-                .map(ResolvedEphemeral::as_package_requirement)
+                .map(rez_next_solver::ResolvedEphemeral::as_package_requirement)
                 .collect(),
         );
         context.status = ContextStatus::Resolved;
@@ -452,43 +401,17 @@ impl RezRuntime {
             .into_owned();
         context
             .metadata
-            .insert("package_paths".to_string(), package_paths.clone());
-        let manager = match &self.parent_environment {
-            Some(parent) => {
-                EnvironmentManager::with_base_environment(context.config.clone(), parent.clone())
-            }
-            None => EnvironmentManager::new(context.config.clone()),
-        };
-        let mut environment = manager
-            .generate_environment(&context.resolved_packages)
+            .insert("package_paths".to_string(), package_paths);
+        // with_parent_environment enforces inherit_parent_env, including
+        // for an explicitly empty map. Use the same Rex/ephemeral handling as
+        // Python and the CLI; preserve the caller's original request spelling.
+        let mut environment = context
+            .get_environ(self.parent_environment.clone())
             .await
             .map_err(RezRuntimeError::Environment)?;
-        let resolve = context
-            .resolved_packages
-            .iter()
-            .map(|package| match &package.version {
-                Some(version) => format!("{}-{}", package.name, version.as_str()),
-                None => package.name.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
         environment.insert("REZ_USED_REQUEST".to_string(), requirement_texts.join(" "));
-        environment.insert("REZ_USED_RESOLVE".to_string(), resolve.clone());
-        environment.insert("REZ_USED_PACKAGES_NAMES".to_string(), resolve);
-        environment.insert("REZ_USED_PACKAGES_PATH".to_string(), package_paths);
-        environment.insert(
-            "REZ_USED_VERSION".to_string(),
-            env!("CARGO_PKG_VERSION").to_string(),
-        );
-        environment.insert(
-            "REZ_USED_TIMESTAMP".to_string(),
-            context.created_at.to_string(),
-        );
-        context.environment_vars = environment.clone();
-        Ok(ResolvedEnvironment {
-            context,
-            environment,
-        })
+        context.environment_vars = environment;
+        Ok(ResolvedEnvironment { context })
     }
 
     fn parse_requirement(requirement: &str) -> Result<PackageRequirement, RezRuntimeError> {
@@ -542,7 +465,6 @@ impl RezRuntime {
 #[derive(Debug, Clone)]
 pub struct ResolvedEnvironment {
     context: ResolvedContext,
-    environment: HashMap<String, String>,
 }
 
 impl ResolvedEnvironment {
@@ -555,7 +477,7 @@ impl ResolvedEnvironment {
     /// Environment variables generated by the resolved packages.
     #[must_use]
     pub fn environment(&self) -> &HashMap<String, String> {
-        &self.environment
+        &self.context.environment_vars
     }
 
     /// Create a direct child process with exactly the resolved environment.
@@ -565,10 +487,10 @@ impl ResolvedEnvironment {
     #[must_use]
     pub fn command<S: AsRef<OsStr>>(&self, program: S) -> Command {
         let mut command = Command::new(program);
-        command.env_clear().envs(&self.environment);
+        command.env_clear().envs(self.environment());
         for (name, value) in windows_process_environment() {
             if !self
-                .environment
+                .environment()
                 .keys()
                 .any(|existing| existing.eq_ignore_ascii_case(&name))
             {
@@ -581,6 +503,7 @@ impl ResolvedEnvironment {
     /// Consume the result into its context and environment components.
     #[must_use]
     pub fn into_parts(self) -> (ResolvedContext, HashMap<String, String>) {
-        (self.context, self.environment)
+        let environment = self.context.environment_vars.clone();
+        (self.context, environment)
     }
 }

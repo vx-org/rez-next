@@ -66,11 +66,19 @@ repositories as trusted code sources.
 
 ## Release gates
 
+The [host SDKs](runtime-sdks.md) are an additional opt-in surface. Before
+distributing host artifacts run `vx just sdk-package` on each target platform
+and verify the resulting archive in its actual host. Node packages contain a
+native module and the C++ archives target the local compiler ABI. Passing
+tests on one host does not establish compatibility with another host.
+
 Every production change must pass:
 
 ```bash
 vx just ci
 vx just py-ci
+vx just upstream-contract
+vx just sdk-test
 ```
 
 CI runs Rust checks on Linux, macOS, and Windows; exercises PowerShell and

@@ -192,6 +192,10 @@ fn canonical_requirement(value: &str) -> Result<String, RezCoreError> {
         Some(VersionConstraint::Multiple(constraints)) => match constraints.as_slice() {
             [
                 VersionConstraint::GreaterThanOrEqual(min),
+                VersionConstraint::LessThanOrEqual(max),
+            ] => format!("-{min}..{max}"),
+            [
+                VersionConstraint::GreaterThanOrEqual(min),
                 VersionConstraint::LessThan(max),
             ] => format!("-{min}+<{max}"),
             _ => {

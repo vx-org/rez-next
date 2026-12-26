@@ -17,23 +17,18 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
 };
 use rez_next_build::{
-    BuildConfig, BuildEvent, BuildEventKind, BuildManager, BuildOptions, BuildRequest, BuildStatus,
-    BuildStep, BuildType,
+    BuildConfig, BuildContextResolver, BuildEvent, BuildEventKind, BuildManager, BuildOptions,
+    BuildRequest, BuildStatus, BuildStep, BuildType, collect_build_context_requirements,
 };
-use rez_next_common::{RezCoreError, config::RezCoreConfig, error::RezCoreResult};
-use rez_next_context::{ContextConfig, EnvironmentManager, ResolvedContext};
-use rez_next_package::{Package, PackageRequirement, Requirement};
-use rez_next_repository::simple_repository::RepositoryManager;
-use rez_next_solver::{DependencyResolver, SolverConfig};
+use rez_next_common::{RezCoreError, error::RezCoreResult};
+use rez_next_context::ResolvedContext;
+use rez_next_package::Package;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
-
-use crate::cli::utils::expand_home_path;
 
 /// Arguments for the build command
 #[derive(Args, Clone, Debug)]
@@ -265,6 +260,9 @@ pub fn execute(args: BuildArgs) -> RezCoreResult<()> {
         println!("🔀 Building {} variants...", variant_indices.len());
     }
 
+    let runtime = Runtime::new()
+        .map_err(|e| RezCoreError::BuildError(format!("Failed to create async runtime: {e}")))?;
+    let mut contexts = BuildContextResolver::default();
     let total_variants = variant_indices.len();
     for (variant_number, variant_idx) in variant_indices.into_iter().enumerate() {
         print_variant_header(variant_idx.unwrap_or(0), variant_number + 1, total_variants);
@@ -273,13 +271,16 @@ pub fn execute(args: BuildArgs) -> RezCoreResult<()> {
         let variant_requires: Option<Vec<String>> =
             variant_idx.map(|i| package.variants.get(i).cloned().unwrap_or_default());
 
-        let context = resolve_build_context(&package, variant_requires.as_deref(), args.verbose)?;
-        print_resolve_summary(
-            &package,
-            variant_requires.as_deref(),
-            context.as_ref(),
-            args.output,
-        );
+        let requirements =
+            collect_build_context_requirements(&package, variant_requires.as_deref());
+        if args.verbose && !requirements.is_empty() {
+            println!(
+                "🔎 Resolving build environment: {}",
+                requirements.join(", ")
+            );
+        }
+        let context = runtime.block_on(contexts.resolve(&requirements))?;
+        print_resolve_summary(&requirements, context.as_ref(), args.output);
 
         let build_request = BuildRequest {
             package: package.clone(),
@@ -291,7 +292,7 @@ pub fn execute(args: BuildArgs) -> RezCoreResult<()> {
             install_path: install_path.clone(),
         };
 
-        execute_build(build_request, &args, &package, &source_dir)?;
+        execute_build(&runtime, build_request, &args)?;
     }
 
     Ok(())
@@ -417,104 +418,6 @@ fn load_current_package(working_dir: &Path) -> RezCoreResult<Package> {
         .map_err(|e| RezCoreError::PackageParse(format!("Failed to load package: {}", e)))
 }
 
-pub(super) fn resolve_build_context(
-    package: &Package,
-    variant_requires: Option<&[String]>,
-    verbose: bool,
-) -> RezCoreResult<Option<ResolvedContext>> {
-    let requirement_strings = collect_build_context_requirements(package, variant_requires);
-    if requirement_strings.is_empty() {
-        return Ok(None);
-    }
-
-    if verbose {
-        println!(
-            "🔎 Resolving build environment: {}",
-            requirement_strings.join(", ")
-        );
-    }
-
-    let config = RezCoreConfig::load();
-    let repo_paths = config
-        .packages_path
-        .iter()
-        .map(|path| expand_home_path(path).to_string_lossy().into_owned())
-        .collect::<Vec<_>>();
-    let repo_manager = RepositoryManager::from_package_paths(repo_paths)?;
-
-    let requirements = requirement_strings
-        .iter()
-        .map(|requirement| {
-            requirement.parse::<Requirement>().map_err(|err| {
-                RezCoreError::RequirementParse(format!(
-                    "Failed to parse build requirement '{}': {}",
-                    requirement, err
-                ))
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let context_requirements = requirement_strings
-        .iter()
-        .map(|requirement| {
-            PackageRequirement::parse(requirement).map_err(|err| {
-                RezCoreError::RequirementParse(format!(
-                    "Failed to parse build context requirement '{}': {}",
-                    requirement, err
-                ))
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let rt = tokio::runtime::Runtime::new()
-        .map_err(|e| RezCoreError::BuildError(format!("Failed to create async runtime: {}", e)))?;
-    let mut resolver = DependencyResolver::new(
-        Arc::new(repo_manager),
-        SolverConfig {
-            strict_mode: true,
-            ..SolverConfig::default()
-        },
-    );
-    let resolution = rt.block_on(resolver.resolve_build(requirements))?;
-
-    let mut context = ResolvedContext::from_requirements(context_requirements);
-    context.resolved_packages = resolution
-        .resolved_packages
-        .into_iter()
-        .map(|info| info.try_materialized_package())
-        .collect::<Result<Vec<_>, _>>()?;
-    context.status = rez_next_context::ContextStatus::Resolved;
-
-    let context_config = ContextConfig {
-        inherit_parent_env: false,
-        ..ContextConfig::default()
-    };
-    let env_manager = EnvironmentManager::new(context_config);
-    context.environment_vars =
-        rt.block_on(env_manager.generate_environment(&context.resolved_packages))?;
-
-    Ok(Some(context))
-}
-
-fn collect_build_context_requirements(
-    package: &Package,
-    variant_requires: Option<&[String]>,
-) -> Vec<String> {
-    let mut requirements = Vec::new();
-    for requirement in package
-        .requires
-        .iter()
-        .chain(package.build_requires.iter())
-        .chain(package.private_build_requires.iter())
-        .chain(variant_requires.unwrap_or(&[]).iter())
-    {
-        if !requirements.contains(requirement) {
-            requirements.push(requirement.clone());
-        }
-    }
-    requirements
-}
-
 fn print_package_build_header(package: &Package) {
     print_banner(&format!("Building {}...", package_label(package)));
 }
@@ -527,12 +430,10 @@ fn print_variant_header(variant_index: usize, variant_number: usize, total_varia
 }
 
 fn print_resolve_summary(
-    package: &Package,
-    variant_requires: Option<&[String]>,
+    requirements: &[String],
     context: Option<&ResolvedContext>,
     output_mode: BuildOutputMode,
 ) {
-    let requirements = collect_build_context_requirements(package, variant_requires);
     if requirements.is_empty() {
         println!("Resolving build environment: none");
         println!();
@@ -636,12 +537,7 @@ fn view_preprocessed_package_with_data(package: &Package) -> RezCoreResult<()> {
 }
 
 /// Execute the build process
-fn execute_build(
-    request: BuildRequest,
-    args: &BuildArgs,
-    _package: &Package,
-    _source_dir: &PathBuf,
-) -> RezCoreResult<()> {
+fn execute_build(runtime: &Runtime, request: BuildRequest, args: &BuildArgs) -> RezCoreResult<()> {
     let (event_sender, event_receiver) = mpsc::unbounded_channel();
     let build_config = BuildConfig {
         event_sender: Some(event_sender),
@@ -659,9 +555,6 @@ fn execute_build(
         println!("🔧 Configuring build environment...");
     }
 
-    // Start build process
-    let runtime = Runtime::new()
-        .map_err(|e| RezCoreError::BuildError(format!("Failed to create async runtime: {}", e)))?;
     let package = request.package.clone();
     let variant_index = request.variant_index;
 
@@ -678,7 +571,7 @@ fn execute_build(
 
     let results = if args.tui && std::io::stdout().is_terminal() {
         wait_for_builds_with_tui(
-            &runtime,
+            runtime,
             &mut build_manager,
             &build_ids,
             event_receiver,
@@ -688,7 +581,7 @@ fn execute_build(
         )?
     } else {
         wait_for_builds_with_text(
-            &runtime,
+            runtime,
             &mut build_manager,
             &build_ids,
             event_receiver,
@@ -739,18 +632,27 @@ fn wait_for_builds_with_text(
     output_mode: BuildOutputMode,
 ) -> RezCoreResult<Vec<rez_next_build::BuildResult>> {
     let mut renderer = LiveTextBuildRenderer::new(output_mode);
-    while !all_builds_finished(build_manager, build_ids) {
+    runtime.block_on(async {
+        let mut results = Vec::with_capacity(build_ids.len());
+        for id in build_ids {
+            let completion = build_manager.wait_for_build(id);
+            tokio::pin!(completion);
+            loop {
+                tokio::select! {
+                    result = &mut completion => {
+                        results.push(result?);
+                        break;
+                    }
+                    Some(event) = event_receiver.recv() => renderer.on_event(event),
+                }
+            }
+        }
+        // The last worker can finish in the same poll as its final events.
         while let Ok(event) = event_receiver.try_recv() {
             renderer.on_event(event);
         }
-        runtime.block_on(async { tokio::time::sleep(std::time::Duration::from_millis(50)).await });
-    }
-
-    while let Ok(event) = event_receiver.try_recv() {
-        renderer.on_event(event);
-    }
-
-    collect_build_results(runtime, build_manager, build_ids)
+        Ok(results)
+    })
 }
 
 fn wait_for_builds_with_tui(

@@ -11,9 +11,18 @@ keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
 
+[features]
+default = ["cli"]
+cli = ["dep:clap"]
+
+[[bin]]
+name = "rez-next-runtime"
+path = "src/bin/rez-next-runtime.rs"
+required-features = ["cli"]
+
 [dependencies]
 async-trait = "0.1"
-clap.workspace = true
+clap = { workspace = true, optional = true }
 rez-next-common = { version = "0.4.4", path = "../rez-next-common" } # x-release-please-version
 rez-next-context = { version = "0.4.4", path = "../rez-next-context" } # x-release-please-version
 rez-next-package = { version = "0.4.4", path = "../rez-next-package" } # x-release-please-version

@@ -1,0 +1,19 @@
+[workspace]
+members = ["cpp", "node"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/vx-org/rez-next"
+
+[workspace.dependencies]
+rez-next-runtime = { path = "../crates/rez-next-runtime", default-features = false }
+tokio = { version = "1", features = ["rt"] }
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = "debuginfo"

@@ -1,0 +1,12 @@
+{
+  "name": "@vx-org/rez-next",
+  "version": "0.1.0",
+  "description": "Native Rez dependency resolution, package completion and isolated process environments",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/vx-org/rez-next.git", "directory": "sdk/node" },
+  "engines": { "node": ">=18" },
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "files": ["index.cjs", "index.d.ts", "rez_next.node", "LICENSE", "README.md"],
+  "private": true
+}

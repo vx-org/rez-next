@@ -304,6 +304,40 @@ pub struct PyPackageFamily {
     #[pyo3(get)]
     pub name: String,
     packages: Vec<PyPackage>,
+    unavailable: Option<UnavailableFamily>,
+}
+
+#[derive(Clone)]
+struct UnavailableFamily {
+    versions: Vec<Option<String>>,
+    error: String,
+}
+
+impl PyPackageFamily {
+    pub(crate) fn metadata_only(
+        name: String,
+        headers: Vec<rez_next_package::PackageHeader>,
+        error: String,
+    ) -> Self {
+        let versions = headers
+            .into_iter()
+            .map(|item| item.version.map(|v| v.to_string()))
+            .collect();
+        Self {
+            name,
+            packages: Vec::new(),
+            unavailable: Some(UnavailableFamily { versions, error }),
+        }
+    }
+
+    fn require_packages(&self) -> PyResult<()> {
+        if let Some(unavailable) = &self.unavailable {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err(
+                unavailable.error.clone(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[pymethods]
@@ -313,6 +347,7 @@ impl PyPackageFamily {
         PyPackageFamily {
             name,
             packages: Vec::new(),
+            unavailable: None,
         }
     }
 
@@ -320,7 +355,7 @@ impl PyPackageFamily {
         format!(
             "PackageFamily('{}', {} versions)",
             self.name,
-            self.packages.len()
+            self.num_versions()
         )
     }
 
@@ -331,12 +366,23 @@ impl PyPackageFamily {
     /// Number of versions
     #[getter]
     fn num_versions(&self) -> usize {
-        self.packages.len()
+        self.unavailable
+            .as_ref()
+            .map_or(self.packages.len(), |item| item.versions.len())
+    }
+
+    /// Whether the family has declarations but cannot supply executable packages.
+    #[getter]
+    fn is_metadata_only(&self) -> bool {
+        self.unavailable.is_some()
     }
 
     /// All versions (as strings)
     #[getter]
     fn versions(&self) -> Vec<String> {
+        if let Some(item) = &self.unavailable {
+            return item.versions.iter().flatten().cloned().collect();
+        }
         self.packages
             .iter()
             .filter_map(|p| p.0.version.as_ref().map(|v| v.as_str().to_string()))
@@ -345,7 +391,8 @@ impl PyPackageFamily {
 
     /// Get the latest version package
     #[getter]
-    fn latest_version(&self) -> Option<PyPackage> {
+    fn latest_version(&self) -> PyResult<Option<PyPackage>> {
+        self.require_packages()?;
         let mut sorted = self.packages.clone();
         sorted.sort_by(|a, b| {
             b.0.version
@@ -353,7 +400,7 @@ impl PyPackageFamily {
                 .and_then(|bv| a.0.version.as_ref().map(|av| av.cmp(bv)))
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        sorted.into_iter().next()
+        Ok(sorted.into_iter().next())
     }
 
     /// Add a package version to this family
@@ -362,8 +409,9 @@ impl PyPackageFamily {
     }
 
     /// Iterate packages (returns list)
-    fn iter_packages(&self) -> Vec<PyPackage> {
-        self.packages.clone()
+    fn iter_packages(&self) -> PyResult<Vec<PyPackage>> {
+        self.require_packages()?;
+        Ok(self.packages.clone())
     }
 }
 

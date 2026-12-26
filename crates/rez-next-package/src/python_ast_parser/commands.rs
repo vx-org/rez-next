@@ -187,6 +187,11 @@ impl PythonAstParser {
         &mut self,
         stmt: &Stmt,
     ) -> Result<Option<String>, RezCoreError> {
+        if let Stmt::For(statement) = stmt
+            && let Some(append) = self.directory_append(statement)
+        {
+            return append.encode().map(Some);
+        }
         match stmt {
             Stmt::If(if_stmt) => {
                 if let Some(ephemeral_name) = self.build_or_ephemeral_condition(&if_stmt.test) {
@@ -462,7 +467,8 @@ impl PythonAstParser {
                     }
 
                     return Err(RezCoreError::PackageParse(format!(
-                        "Unsupported command statement: {call:?}"
+                        "Unsupported command statement: call at byte {}",
+                        u32::from(call.range.start())
                     )));
                 }
             }
@@ -470,8 +476,17 @@ impl PythonAstParser {
             Stmt::ImportFrom(import) => self.process_import_from_statement(import)?,
             Stmt::Pass(_) => {}
             _ => {
+                use rustpython_ast::Ranged;
+                let kind = match stmt {
+                    Stmt::Try(_) => "try/except",
+                    Stmt::With(_) => "with",
+                    Stmt::For(_) => "for",
+                    Stmt::While(_) => "while",
+                    _ => "Python statement",
+                };
                 return Err(RezCoreError::PackageParse(format!(
-                    "Unsupported command statement: {stmt:?}"
+                    "Unsupported command statement: {kind} at byte {}",
+                    u32::from(stmt.start())
                 )));
             }
         }

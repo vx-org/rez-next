@@ -6,13 +6,15 @@ use crate::runtime::get_runtime;
 use crate::shell_utils::shell_type_from_str;
 use crate::solver_bindings::PySolverStatusMember;
 use crate::source_bindings::detect_current_shell;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyString};
 use rez_next_common::windows_process_environment;
 use rez_next_context::{ContextStatus, ResolvedContext};
-use rez_next_package::{PackageRequirement, Requirement};
+use rez_next_package::{Package, PackageRequirement, Requirement};
 use rez_next_repository::package_repository::spec::resolve_filesystem_paths;
 use rez_next_repository::simple_repository::RepositoryManager;
+use rez_next_rex::RexEnvironment;
 use rez_next_solver::{DependencyResolver, SolverConfig, SolverStatus};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,6 +48,20 @@ fn configured_implicit_packages(
         .collect()
 }
 
+/// Selected variants expose Rez's path attributes. Standalone package
+/// descriptors retain the existing Package.root() method.
+#[pyclass(name = "ResolvedVariant", extends = PyPackage, module = "rez_next.resolved_context")]
+pub struct PyResolvedVariant {
+    #[pyo3(get)]
+    root: Option<String>,
+    #[pyo3(get)]
+    base: Option<String>,
+    #[pyo3(get)]
+    index: Option<usize>,
+    #[pyo3(get)]
+    qualified_package_name: String,
+}
+
 /// Python-accessible ResolvedContext class, compatible with rez.resolved_context.ResolvedContext
 #[pyclass(name = "ResolvedContext")]
 pub struct PyResolvedContext {
@@ -54,12 +70,77 @@ pub struct PyResolvedContext {
     paths: Vec<PathBuf>,
 }
 
-#[pymethods]
 impl PyResolvedContext {
-    /// Create a new ResolvedContext by resolving the given package requirements.
-    /// Compatible with `rez.ResolvedContext(["python-3.9", "maya-2024"])`
-    #[new]
-    #[pyo3(signature = (packages, paths=None, add_implicit_packages=true))]
+    fn variant(&self, py: Python<'_>, package: &Package) -> PyResult<Py<PyResolvedVariant>> {
+        let root = package.root();
+        let index = self
+            .inner
+            .metadata
+            .get(&format!("variant_index.{}", package.name))
+            .and_then(|value| value.parse().ok());
+        let variant = PyResolvedVariant {
+            base: package.base.clone().or_else(|| root.clone()),
+            root,
+            index,
+            qualified_package_name: package.qualified_name(),
+        };
+        Py::new(py, (variant, PyPackage(package.clone())))
+    }
+
+    /// All Python activation entry points share the same host policy. The
+    /// embedding runtime intentionally keeps its caller-supplied paths only.
+    fn activate(
+        &self,
+        py: Python<'_>,
+        parent: Option<std::collections::HashMap<String, String>>,
+    ) -> PyResult<RexEnvironment> {
+        let mut environment = py
+            .detach(|| get_runtime().block_on(self.inner.get_rex_environment(parent)))
+            .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
+        let vars = &mut environment.vars;
+        if self.append_sys_path() {
+            let paths = py
+                .import("rez_next.resolved_context")?
+                .call_method0("_standard_system_paths")?
+                .extract::<Vec<String>>()?;
+            if !paths.is_empty() {
+                let path = vars.entry("PATH".into()).or_default();
+                let separator = if cfg!(windows) { ";" } else { ":" };
+                if !path.is_empty() {
+                    path.push_str(separator);
+                }
+                path.push_str(&paths.join(separator));
+            }
+        }
+        let module: PathBuf = py.import("rez_next")?.getattr("__file__")?.extract()?;
+        if let Some(directory) = module.parent() {
+            vars.insert("REZ_USED".into(), directory.to_string_lossy().into_owned());
+        }
+        let local_path = py
+            .import("rez_next.config")?
+            .getattr("config")?
+            .getattr("local_packages_path")?
+            .extract::<String>()?;
+        if !local_path.is_empty() {
+            let local = PathBuf::from(expand_home(&local_path));
+            let selected = self
+                .inner
+                .resolved_packages
+                .iter()
+                .filter(|pkg| {
+                    pkg.filepath
+                        .as_ref()
+                        .is_some_and(|path| std::path::Path::new(path).starts_with(&local))
+                })
+                .map(|pkg| pkg.qualified_name())
+                .collect::<Vec<_>>();
+            if !selected.is_empty() {
+                vars.insert("REZ_USED_LOCAL_RESOLVE".into(), selected.join(" "));
+            }
+        }
+        Ok(environment)
+    }
+
     pub fn new(
         py: Python<'_>,
         packages: Vec<String>,
@@ -116,24 +197,15 @@ impl PyResolvedContext {
         };
 
         // Build repository manager
-        let repo_manager = RepositoryManager::from_package_paths(
-            pkg_paths
-                .iter()
-                .map(|path| path.to_string_lossy().into_owned()),
-        )
-        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        let repo_manager = RepositoryManager::from_filesystem_paths(&pkg_paths);
 
         // Convert to Requirement for the resolver via string parsing
         let resolver_reqs: Vec<Requirement> = requirements
             .iter()
             .chain(&implicit_packages)
-            .map(|pr| {
-                let req_str = pr.to_string();
-                req_str
-                    .parse::<Requirement>()
-                    .unwrap_or_else(|_| Requirement::new(pr.name.clone()))
-            })
-            .collect();
+            .map(|pr| pr.to_string().parse::<Requirement>())
+            .collect::<Result<_, _>>()
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
 
         let rt = get_runtime();
 
@@ -143,12 +215,20 @@ impl PyResolvedContext {
             ..SolverConfig::default()
         };
         let mut resolver = DependencyResolver::new(Arc::clone(&repo_arc), solver_config);
-        let resolution = rt
-            .block_on(resolver.resolve_with_ephemerals(resolver_reqs))
+        let resolution = py
+            .detach(move || rt.block_on(resolver.resolve_with_ephemerals(resolver_reqs)))
             .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
 
         let mut context = ResolvedContext::from_requirements(requirements);
         context.set_implicit_packages(implicit_packages);
+        for selected in &resolution.result.resolved_packages {
+            if let Some(index) = selected.variant_index {
+                context.metadata.insert(
+                    format!("variant_index.{}", selected.package.name),
+                    index.to_string(),
+                );
+            }
+        }
         context.resolved_packages = resolution
             .result
             .resolved_packages
@@ -180,6 +260,54 @@ impl PyResolvedContext {
             inner: context,
             paths: pkg_paths,
         })
+    }
+}
+
+#[pymethods]
+impl PyResolvedContext {
+    /// Resolve an iterable of requests. Also accepts Rez's package_requests
+    /// and package_paths keywords without changing the legacy positional order.
+    #[new]
+    #[pyo3(signature = (packages=None, paths=None, add_implicit_packages=true, *, package_requests=None, package_paths=None))]
+    fn from_python(
+        py: Python<'_>,
+        packages: Option<&Bound<'_, PyAny>>,
+        paths: Option<Vec<String>>,
+        add_implicit_packages: bool,
+        package_requests: Option<&Bound<'_, PyAny>>,
+        package_paths: Option<Vec<String>>,
+    ) -> PyResult<Self> {
+        let requests = match (packages, package_requests) {
+            (Some(_), Some(_)) => {
+                return Err(PyTypeError::new_err(
+                    "specify only one of packages and package_requests",
+                ));
+            }
+            (None, None) => return Err(PyTypeError::new_err("missing package_requests")),
+            (Some(value), None) | (None, Some(value)) => value,
+        };
+        if paths.is_some() && package_paths.is_some() {
+            return Err(PyTypeError::new_err(
+                "specify only one of paths and package_paths",
+            ));
+        }
+        if requests.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(
+                "expected an iterable of package requests, got str",
+            ));
+        }
+        let packages = requests
+            .try_iter()?
+            .map(|item| {
+                let item = item?;
+                if let Ok(request) = item.extract::<PyPackageRequirement>() {
+                    Ok(request.0.to_string())
+                } else {
+                    item.extract::<String>()
+                }
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        Self::new(py, packages, paths.or(package_paths), add_implicit_packages)
     }
 
     fn __str__(&self) -> String {
@@ -220,12 +348,28 @@ impl PyResolvedContext {
 
     /// List of resolved packages
     #[getter]
-    fn resolved_packages(&self) -> Vec<PyPackage> {
+    fn resolved_packages(&self, py: Python<'_>) -> PyResult<Vec<Py<PyResolvedVariant>>> {
         self.inner
             .resolved_packages
             .iter()
-            .map(|p| PyPackage(p.clone()))
+            .map(|package| self.variant(py, package))
             .collect()
+    }
+
+    /// Include configured system paths after package actions.
+    #[getter]
+    fn append_sys_path(&self) -> bool {
+        self.inner
+            .metadata
+            .get("append_sys_path")
+            .is_none_or(|value| value != "false")
+    }
+
+    #[setter]
+    fn set_append_sys_path(&mut self, enabled: bool) {
+        self.inner
+            .metadata
+            .insert("append_sys_path".into(), enabled.to_string());
     }
 
     /// Package search paths used to resolve this context.
@@ -244,12 +388,17 @@ impl PyResolvedContext {
     }
 
     /// Get a resolved package by name (or None)
-    fn get_resolved_package(&self, name: &str) -> Option<PyPackage> {
+    fn get_resolved_package(
+        &self,
+        py: Python<'_>,
+        name: &str,
+    ) -> PyResult<Option<Py<PyResolvedVariant>>> {
         self.inner
             .resolved_packages
             .iter()
             .find(|p| p.name == name)
-            .map(|p| PyPackage(p.clone()))
+            .map(|package| self.variant(py, package))
+            .transpose()
     }
 
     /// Get environment variables for this context (as dict).
@@ -262,11 +411,7 @@ impl PyResolvedContext {
         py: Python,
         parent_environ: Option<std::collections::HashMap<String, String>>,
     ) -> PyResult<Py<PyAny>> {
-        let rt = get_runtime();
-
-        let env_vars = rt
-            .block_on(self.inner.get_environ(parent_environ))
-            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
+        let env_vars = self.activate(py, parent_environ)?.vars;
 
         let dict = PyDict::new(py);
         for (k, v) in env_vars {
@@ -277,13 +422,7 @@ impl PyResolvedContext {
 
     /// Apply environment to current process
     fn apply_to_os_environ(&self, py: Python) -> PyResult<()> {
-        let rt = get_runtime();
-
-        let env_vars = rt
-            .block_on(self.inner.get_environ(None))
-            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-
-        apply_python_environment(py, env_vars)
+        apply_python_environment(py, self.activate(py, None)?.vars)
     }
 
     /// Return the package requests used to create this context.
@@ -328,11 +467,7 @@ impl PyResolvedContext {
         py: Python,
         parent_environ: Option<std::collections::HashMap<String, String>>,
     ) -> PyResult<()> {
-        let env_vars = get_runtime()
-            .block_on(self.inner.get_environ(parent_environ))
-            .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
-
-        apply_python_environment(py, env_vars)
+        apply_python_environment(py, self.activate(py, parent_environ)?.vars)
     }
 
     /// Execute a command in the resolved context and return subprocess.Popen.
@@ -344,9 +479,7 @@ impl PyResolvedContext {
         parent_environ: Option<std::collections::HashMap<String, String>>,
         popen_args: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Py<PyAny>> {
-        let generated_environment = get_runtime()
-            .block_on(self.inner.get_environ(parent_environ.clone()))
-            .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
+        let generated_environment = self.activate(py, parent_environ.clone())?.vars;
 
         let process_environment = PyDict::new(py);
         if let Some(parent_environment) = parent_environ {
@@ -428,9 +561,14 @@ impl PyResolvedContext {
             .block_on(ContextSerializer::load_from_file(Path::new(path)))
             .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
 
+        let paths = context
+            .metadata
+            .get("package_paths")
+            .map(|paths| std::env::split_paths(paths).collect())
+            .unwrap_or_default();
         Ok(PyResolvedContext {
             inner: context,
-            paths: Vec::new(),
+            paths,
         })
     }
 
@@ -448,7 +586,7 @@ impl PyResolvedContext {
     /// Compatible with `context.get_shell_code(shell)`.
     /// shell: "bash" | "zsh" | "fish" | "cmd" | "powershell" (default: auto-detect)
     #[pyo3(signature = (shell=None))]
-    fn to_shell_script(&self, shell: Option<&str>) -> PyResult<String> {
+    fn to_shell_script(&self, py: Python<'_>, shell: Option<&str>) -> PyResult<String> {
         use rez_next_rex::generate_shell_script;
 
         let shell_name = shell
@@ -456,11 +594,7 @@ impl PyResolvedContext {
             .unwrap_or_else(detect_current_shell);
         let shell_type = shell_type_from_str(&shell_name);
 
-        let rt = get_runtime();
-
-        let rex_env = rt
-            .block_on(self.inner.get_rex_environment(None))
-            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
+        let rex_env = self.activate(py, None)?;
 
         Ok(generate_shell_script(&rex_env, &shell_type))
     }
@@ -469,6 +603,7 @@ impl PyResolvedContext {
     #[pyo3(signature = (shell=None, parent_environ=None, style=None))]
     fn get_shell_code(
         &self,
+        py: Python<'_>,
         shell: Option<&str>,
         parent_environ: Option<std::collections::HashMap<String, String>>,
         style: Option<Py<PyAny>>,
@@ -480,9 +615,7 @@ impl PyResolvedContext {
             .map(str::to_string)
             .unwrap_or_else(detect_current_shell);
         let shell_type = shell_type_from_str(&shell_name);
-        let rex_environment = get_runtime()
-            .block_on(self.inner.get_rex_environment(parent_environ))
-            .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
+        let rex_environment = self.activate(py, parent_environ)?;
 
         Ok(generate_shell_script(&rex_environment, &shell_type))
     }
@@ -504,7 +637,7 @@ impl PyResolvedContext {
             {
                 continue;
             }
-            let package = Py::new(py, PyPackage(pkg.clone()))?;
+            let package = self.variant(py, pkg)?;
             dict.set_item(&pkg.name, (package, pkg.tools.clone()))?;
         }
         Ok(dict.into_any().unbind())

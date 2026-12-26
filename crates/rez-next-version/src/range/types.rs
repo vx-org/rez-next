@@ -15,6 +15,10 @@ pub(super) enum Bound {
     Lt(Version),
     /// == version (exact match)
     Eq(Version),
+    /// Bare version, a prefix in upstream Rez membership tests.
+    Bare(Version),
+    /// Upper endpoint of an explicit double-dot interval.
+    IntervalUpper(Version),
     /// != version
     Ne(Version),
     /// ~= version (compatible release: >= version AND < next major.minor)
@@ -61,8 +65,8 @@ pub(super) fn bound_matches(bound: &Bound, version: &Version) -> bool {
         Bound::Ge(v) => version >= v,
         Bound::Gt(v) => version > v,
         Bound::Le(v) => version <= v,
-        Bound::Lt(v) => version < v,
-        Bound::Eq(v) => version == v,
+        Bound::Lt(v) | Bound::IntervalUpper(v) => version < v,
+        Bound::Eq(v) | Bound::Bare(v) => version == v,
         Bound::Ne(v) => version != v,
         Bound::Compatible(v) => {
             // ~=v means >=v AND <upper_bound(v) (PEP 440 / rez semantics)
@@ -98,5 +102,20 @@ pub(super) fn bound_matches(bound: &Bound, version: &Version) -> bool {
                 version >= v
             }
         }
+    }
+}
+
+/// Upstream Rez distinguishes exact tokens, bare prefixes and inclusive
+/// intervals. Keep the existing Rust range predicate available to callers.
+pub(super) fn rez_bound_matches(bound: &Bound, version: &Version) -> bool {
+    match bound {
+        Bound::Bare(v) => version.has_prefix(v),
+        Bound::Eq(v) => version.cmp_components(v).is_eq(),
+        Bound::Ne(v) => !version.cmp_components(v).is_eq(),
+        Bound::Ge(v) => version.cmp_components(v).is_ge(),
+        Bound::Gt(v) => version.cmp_components(v).is_gt(),
+        Bound::Le(v) | Bound::IntervalUpper(v) => version.cmp_components(v).is_le(),
+        Bound::Lt(v) => version.cmp_components(v).is_lt(),
+        Bound::Any | Bound::None | Bound::Compatible(_) => bound_matches(bound, version),
     }
 }

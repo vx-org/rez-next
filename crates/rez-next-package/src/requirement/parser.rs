@@ -2,12 +2,13 @@
 
 use regex::Regex;
 use rez_next_version::Version;
+use std::sync::LazyLock;
 
 use super::types::{EnvCondition, PlatformCondition, Requirement, VersionConstraint};
 
 /// Advanced requirement parser
 pub struct RequirementParser {
-    patterns: RequirementPatterns,
+    patterns: &'static RequirementPatterns,
 }
 
 /// Compiled regex patterns for requirement parsing
@@ -15,13 +16,17 @@ struct RequirementPatterns {
     basic_version: Regex,
     namespace: Regex,
     wildcard: Regex,
+    single_constraint: Regex,
 }
 
 impl RequirementParser {
     /// Create a new requirement parser
     pub fn new() -> Self {
+        // Every FromStr call constructs a parser. Compile immutable patterns
+        // once for the process, including for compound version constraints.
+        static PATTERNS: LazyLock<RequirementPatterns> = LazyLock::new(RequirementPatterns::new);
         Self {
-            patterns: RequirementPatterns::new(),
+            patterns: &PATTERNS,
         }
     }
 
@@ -177,6 +182,27 @@ impl RequirementParser {
         &self,
         s: &str,
     ) -> Result<(String, Option<VersionConstraint>), String> {
+        if let Some((name, spec)) = s.split_once('-')
+            && spec.contains('|')
+        {
+            let alternatives = spec
+                .split('|')
+                .map(|part| {
+                    if part.starts_with(['<', '>', '=']) {
+                        return self.parse_single_constraint(part);
+                    }
+                    if part.is_empty() {
+                        return Err("Empty alternative in package request".to_owned());
+                    }
+                    Self::parse_rez_version_spec(part)
+                        .ok_or_else(|| format!("Invalid version alternative: {part}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok((
+                name.to_owned(),
+                Some(VersionConstraint::Alternative(alternatives)),
+            ));
+        }
         if let Some(captures) = self.patterns.wildcard.captures(s) {
             let name = captures.get(1).unwrap().as_str().to_string();
             let pattern = captures.get(2).unwrap().as_str().to_string();
@@ -196,19 +222,7 @@ impl RequirementParser {
             let name = captures.get(1).unwrap().as_str().to_string();
             let op = captures.get(2).unwrap().as_str();
             let version_str = captures.get(3).unwrap().as_str();
-            let version = Version::parse(version_str)
-                .map_err(|e| format!("Invalid version {}: {}", version_str, e))?;
-
-            let constraint = match op {
-                "==" => VersionConstraint::Exact(version),
-                ">" => VersionConstraint::GreaterThan(version),
-                ">=" => VersionConstraint::GreaterThanOrEqual(version),
-                "<" => VersionConstraint::LessThan(version),
-                "<=" => VersionConstraint::LessThanOrEqual(version),
-                "~=" => VersionConstraint::Compatible(version),
-                _ => return Err(format!("Unknown version operator: {}", op)),
-            };
-
+            let constraint = Self::parse_comparison(op, version_str)?;
             return Ok((name, Some(constraint)));
         }
 
@@ -263,12 +277,16 @@ impl RequirementParser {
         if let Some(dot_pos) = spec.find("..") {
             let min_str = &spec[..dot_pos];
             let max_str = &spec[dot_pos + 2..];
-            if let (Ok(min), Ok(max)) = (Version::parse(min_str), Version::parse(max_str)) {
+            if !min_str.is_empty()
+                && !max_str.is_empty()
+                && let (Ok(min), Ok(max)) = (Version::parse(min_str), Version::parse(max_str))
+            {
                 return Some(VersionConstraint::Multiple(vec![
                     VersionConstraint::GreaterThanOrEqual(min),
-                    VersionConstraint::LessThan(max),
+                    VersionConstraint::LessThanOrEqual(max),
                 ]));
             }
+            return None;
         }
 
         let (base_spec, upper_spec) = if let Some(lt_pos) = spec.find('<') {
@@ -287,12 +305,7 @@ impl RequirementParser {
             } else {
                 ("<", upper[1..].trim())
             };
-            let max_ver = Version::parse(ver_str).ok()?;
-            let max_constraint = if op == "<=" {
-                VersionConstraint::LessThanOrEqual(max_ver)
-            } else {
-                VersionConstraint::LessThan(max_ver)
-            };
+            let max_constraint = Self::parse_comparison(op, ver_str).ok()?;
             Some(VersionConstraint::Multiple(vec![
                 VersionConstraint::GreaterThanOrEqual(min_ver),
                 max_constraint,
@@ -304,26 +317,34 @@ impl RequirementParser {
         }
     }
 
+    fn parse_comparison(op: &str, text: &str) -> Result<VersionConstraint, String> {
+        // Rez's next(prefix) uses a trailing underscore. The solver already
+        // compares at the constraint's token depth, so <3.9_ is <=3.9 at
+        // that depth. Keep ordinary package version validation unchanged.
+        let (op, text) = match (op, text.strip_suffix('_')) {
+            ("<", Some(prefix)) if !prefix.is_empty() => ("<=", prefix),
+            _ => (op, text),
+        };
+        let version =
+            Version::parse(text).map_err(|error| format!("Invalid version {text}: {error}"))?;
+        match op {
+            "==" => Ok(VersionConstraint::Exact(version)),
+            ">" => Ok(VersionConstraint::GreaterThan(version)),
+            ">=" => Ok(VersionConstraint::GreaterThanOrEqual(version)),
+            "<" => Ok(VersionConstraint::LessThan(version)),
+            "<=" => Ok(VersionConstraint::LessThanOrEqual(version)),
+            "~=" => Ok(VersionConstraint::Compatible(version)),
+            _ => Err(format!("Unknown version operator: {op}")),
+        }
+    }
+
     /// Parse a single version constraint
     fn parse_single_constraint(&self, constraint_str: &str) -> Result<VersionConstraint, String> {
         let constraint_str = constraint_str.trim();
-        let version_pattern = Regex::new(r"^(==|>=|<=|>|<|~=)(.+)$").unwrap();
-
-        if let Some(captures) = version_pattern.captures(constraint_str) {
+        if let Some(captures) = self.patterns.single_constraint.captures(constraint_str) {
             let op = captures.get(1).unwrap().as_str();
             let version_str = captures.get(2).unwrap().as_str();
-            let version = Version::parse(version_str)
-                .map_err(|e| format!("Invalid version {}: {}", version_str, e))?;
-
-            match op {
-                "==" => Ok(VersionConstraint::Exact(version)),
-                ">" => Ok(VersionConstraint::GreaterThan(version)),
-                ">=" => Ok(VersionConstraint::GreaterThanOrEqual(version)),
-                "<" => Ok(VersionConstraint::LessThan(version)),
-                "<=" => Ok(VersionConstraint::LessThanOrEqual(version)),
-                "~=" => Ok(VersionConstraint::Compatible(version)),
-                _ => Err(format!("Unknown version operator: {}", op)),
-            }
+            Self::parse_comparison(op, version_str)
         } else {
             Err(format!("Invalid version constraint: {}", constraint_str))
         }
@@ -336,6 +357,7 @@ impl RequirementPatterns {
             basic_version: Regex::new(r"^([a-zA-Z0-9_\-\.]+)(==|>=|<=|>|<|~=)(.+)$").unwrap(),
             namespace: Regex::new(r"^([a-zA-Z0-9_\-\.]+)::([a-zA-Z0-9_\-\.]+.*)$").unwrap(),
             wildcard: Regex::new(r"^([a-zA-Z0-9_\-\.]+)==(.+\*.*)$").unwrap(),
+            single_constraint: Regex::new(r"^(==|>=|<=|>|<|~=)(.+)$").unwrap(),
         }
     }
 }

@@ -1,0 +1,18 @@
+[package]
+name = "rez-next-lsp-integration"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+async-trait = "0.1"
+rez-lsp-server = "=0.1.4"
+rez-next-runtime = { path = "../../crates/rez-next-runtime", default-features = false }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[profile.dev.package."*"]
+debug = false

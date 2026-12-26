@@ -94,7 +94,7 @@ fn extract_package_test_definition(value: &Bound<'_, PyAny>) -> PyResult<Package
 }
 
 /// Python-accessible Package class, compatible with rez.packages.Package
-#[pyclass(name = "Package", from_py_object)]
+#[pyclass(name = "Package", from_py_object, subclass)]
 #[derive(Clone)]
 pub struct PyPackage(pub Package);
 

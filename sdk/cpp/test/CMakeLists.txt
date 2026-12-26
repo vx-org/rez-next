@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(RezNextConsumer LANGUAGES CXX)
+find_package(RezNext CONFIG REQUIRED)
+add_executable(consumer consumer.cpp)
+target_link_libraries(consumer PRIVATE RezNext::Runtime)
+enable_testing()
+add_test(NAME resolve_and_complete COMMAND consumer WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/..")

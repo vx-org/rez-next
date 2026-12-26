@@ -7,6 +7,7 @@ use pyo3::prelude::*;
 
 // ── Shared infrastructure ─────────────────────────────────────────────────────
 pub(crate) mod runtime;
+mod runtime_bindings;
 pub(crate) mod shell_utils;
 
 // ── Domain-specific binding modules ──────────────────────────────────────────
@@ -156,6 +157,7 @@ fn rez_next_bindings(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPackageFormat>()?;
     m.add_class::<PySolver>()?;
     m.add_class::<PyResolvedContext>()?;
+    m.add_class::<runtime_bindings::PyRuntimeSession>()?;
     m.add_class::<PyConfig>()?;
     m.add_class::<PyRepositoryManager>()?;
     m.add_class::<PySuite>()?;
@@ -306,6 +308,7 @@ fn rez_next_bindings(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // ── Submodule: rez.resolved_context ───────────────────────────────────────
     let resolved_context = PyModule::new(m.py(), "resolved_context")?;
     resolved_context.add_class::<PyResolvedContext>()?;
+    resolved_context.add_class::<context_bindings::PyResolvedVariant>()?;
     register_submodule(m, "resolved_context", &resolved_context)?;
 
     // ── Submodule: rez.package_search ──────────────────────────
