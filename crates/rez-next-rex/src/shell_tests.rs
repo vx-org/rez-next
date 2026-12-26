@@ -48,6 +48,33 @@ fn test_cmd_script_uses_set() {
 }
 
 #[test]
+fn test_cmd_aliases_forward_arguments_once() {
+    let mut env = RexEnvironment::new();
+    env.aliases.insert(
+        "view".into(),
+        r#""C:\Program Files\Viewer\view.exe""#.into(),
+    );
+    env.aliases.insert("all".into(), "example $*".into());
+    env.aliases.insert("two".into(), "example $2 $1".into());
+    let script = generate_shell_script(&env, &ShellType::Cmd);
+    let lines = script.lines().collect::<Vec<_>>();
+    assert!(lines.contains(&r#"DOSKEY view="C:\Program Files\Viewer\view.exe" $*"#));
+    assert!(lines.contains(&"DOSKEY all=example $*"));
+    assert!(lines.contains(&"DOSKEY two=example $2 $1"));
+}
+
+#[test]
+fn test_powershell_uses_a_literal_quoted_executable_path() {
+    let mut env = RexEnvironment::new();
+    env.aliases
+        .insert("view".into(), r#""C:\My Tools\Sam's $viewer.exe""#.into());
+    for shell in [ShellType::PowerShell, ShellType::Pwsh] {
+        let script = generate_shell_script(&env, &shell);
+        assert!(script.lines().any(|line| line == r"Set-Alias -Name view -Value 'C:\My Tools\Sam''s $viewer.exe'"));
+    }
+}
+
+#[test]
 fn test_cmd_quotes_environment_values_with_metacharacters() {
     let mut env = RexEnvironment::new();
     env.vars
