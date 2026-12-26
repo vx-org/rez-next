@@ -418,3 +418,41 @@ fn test_multiple_sources_order() {
     let pos2 = script.find("/second.sh").unwrap();
     assert!(pos1 < pos2, "Sources should appear in order");
 }
+
+#[test]
+fn test_windows_pseudo_env_vars_are_skipped_in_shell_scripts() {
+    let mut env = RexEnvironment::new();
+    env.vars
+        .insert("=C:".to_string(), "C:\\workspace".to_string());
+    env.vars
+        .insert("=EXITCODE".to_string(), "00000001".to_string());
+    env.vars.insert("".to_string(), "empty-key".to_string());
+    env.vars
+        .insert("ProgramFiles(x86)".to_string(), "C:\\PF86".to_string());
+    env.vars.insert("VALID".to_string(), "ok".to_string());
+
+    for shell in [
+        ShellType::Cmd,
+        ShellType::PowerShell,
+        ShellType::Pwsh,
+        ShellType::Bash,
+        ShellType::Fish,
+        ShellType::Csh,
+    ] {
+        let script = generate_shell_script(&env, &shell);
+        assert!(
+            !script.contains("=EXITCODE")
+                && !script.contains("C:\\workspace")
+                && !script.contains("00000001")
+                && !script.contains("empty-key"),
+            "invalid env var leaked into {shell:?} script:\n{script}"
+        );
+        assert!(
+            script.contains("VALID"),
+            "valid env var missing from {shell:?} script:\n{script}"
+        );
+    }
+
+    let ps = generate_shell_script(&env, &ShellType::PowerShell);
+    assert!(ps.contains("${env:ProgramFiles(x86)} = 'C:\\PF86'"), "{ps}");
+}

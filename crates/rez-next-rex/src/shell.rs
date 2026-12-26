@@ -5,6 +5,15 @@
 use crate::RexEnvironment;
 pub use rez_next_common::ShellType;
 
+/// Returns true if `key` is safe to emit in shell variable assignments.
+///
+/// Windows `cmd.exe` populates internal pseudo-variables whose names start
+/// with `=` (such as `=C:` and `=EXITCODE`). Emitting them breaks both
+/// `cmd.exe` (`SET "=C:=..."`) and PowerShell (`${env:=C:} = '...'`).
+fn is_exportable_var_name(key: &str) -> bool {
+    !key.is_empty() && !key.contains('=')
+}
+
 /// Generate a shell activation script from a RexEnvironment
 pub fn generate_shell_script(env: &RexEnvironment, shell: &ShellType) -> String {
     match shell {
@@ -35,6 +44,9 @@ fn generate_bash_script(env: &RexEnvironment, shell: &ShellType) -> String {
     let mut vars: Vec<_> = env.vars.iter().collect();
     vars.sort_by_key(|(k, _)| k.as_str());
     for (key, value) in &vars {
+        if !is_exportable_var_name(key) {
+            continue;
+        }
         // Escape double quotes in value
         let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
         lines.push(format!("export {}=\"{}\"", key, escaped));
@@ -94,6 +106,9 @@ fn generate_fish_script(env: &RexEnvironment) -> String {
     let mut vars: Vec<_> = env.vars.iter().collect();
     vars.sort_by_key(|(k, _)| k.as_str());
     for (key, value) in &vars {
+        if !is_exportable_var_name(key) {
+            continue;
+        }
         let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
         lines.push(format!("set -gx {} \"{}\"", key, escaped));
     }
@@ -138,6 +153,9 @@ fn generate_csh_script(env: &RexEnvironment, shell: &ShellType) -> String {
     let mut vars: Vec<_> = env.vars.iter().collect();
     vars.sort_by_key(|(key, _)| key.as_str());
     for (key, value) in vars {
+        if !is_exportable_var_name(key) {
+            continue;
+        }
         lines.push(format!("setenv {key} \"{}\"", escape_csh(value)));
     }
 
@@ -168,6 +186,9 @@ fn generate_cmd_script(env: &RexEnvironment) -> String {
     let mut vars: Vec<_> = env.vars.iter().collect();
     vars.sort_by_key(|(k, _)| k.as_str());
     for (key, value) in &vars {
+        if !is_exportable_var_name(key) {
+            continue;
+        }
         lines.push(format!("SET \"{}={}\"", key, value));
     }
 
@@ -208,6 +229,9 @@ fn generate_powershell_script(env: &RexEnvironment) -> String {
     let mut vars: Vec<_> = env.vars.iter().collect();
     vars.sort_by_key(|(k, _)| k.as_str());
     for (key, value) in &vars {
+        if !is_exportable_var_name(key) {
+            continue;
+        }
         let escaped = value.replace('\'', "''");
         let variable = if key
             .chars()

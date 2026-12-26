@@ -62,6 +62,9 @@ These official Rez surfaces are not yet claimed as fully compatible:
 | `retargeted`, `get_patched_request` | Context retargeting and patch-lock workflows remain a later batch. |
 | `write_to_buffer`, `read_from_buffer`, `from_dict` | File save/load exists; exact official buffer and dictionary schemas remain a later batch. |
 | Bundling and package-cache callbacks | CLI bundle/cache workflows exist, but the private `ResolvedContext` callback seams are intentionally not mirrored. |
+| Windows `system.arch` default | Upstream Rez 3.4 reports `platform.machine()` (`AMD64` on Windows x64), while `rez-next` currently reports Rust's `std::env::consts::ARCH` (`x86_64`). Existing Windows Rez corpora using `arch-AMD64` variants require `--no-implicit` or explicit `arch-x86_64` variants until aligned in a breaking minor release. |
+| `rez solve` default exit status | `rez-next solve` defaults to non-strict mode (exit `0` with conflict summary); use `--strict` for CI failure gating. |
+| `rez release` target path & tag push | `--process local` (default) currently targets `local_packages_path`, and `GitVCS::create_tag` creates a local tag without pushing to a remote. |
 
 Compatibility claims should cite the exact upstream baseline and the exercised
 workflow. A matching attribute name, mock, or successful serialization alone

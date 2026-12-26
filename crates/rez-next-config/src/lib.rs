@@ -207,12 +207,7 @@ impl Config {
                 error: e.to_string(),
             })?
         } else if extension.as_deref() == Some("toml") {
-            let toml_value: toml::Value =
-                toml::from_str(&content).map_err(|e| ConfigError::ParseError {
-                    file: path_str.clone(),
-                    error: e.to_string(),
-                })?;
-            toml_to_json(toml_value).map_err(|error| ConfigError::ParseError {
+            parse_toml_to_json(&content).map_err(|error| ConfigError::ParseError {
                 file: path_str,
                 error,
             })?
@@ -461,6 +456,15 @@ print(json.dumps(result, separators=(",", ":"), sort_keys=True))
         file: path.display().to_string(),
         error: "no Python interpreter found".to_string(),
     })
+}
+
+/// Parse a TOML configuration document directly into a JSON value.
+///
+/// Shared by `rez-next-config` and `rez-next-common` so both configuration
+/// loaders accept `.toml` files consistently without falling back to YAML.
+pub fn parse_toml_to_json(content: &str) -> Result<JsonValue, String> {
+    let toml_value: toml::Value = toml::from_str(content).map_err(|e| e.to_string())?;
+    toml_to_json(toml_value)
 }
 
 /// Convert a parsed TOML value directly into a JSON value without an
