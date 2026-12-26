@@ -10,7 +10,7 @@ New integrations can use the smaller standalone crate directly:
 
 ```toml
 [dependencies]
-rez-next-runtime = "0.3.13"
+rez-next-runtime = "0.4.4"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
@@ -119,9 +119,9 @@ failures remain available as error sources. A missing transitive dependency or
 unsatisfied version produces `Resolve`; no partial environment is returned.
 `with_solver_config` changes preferences while retaining `strict_mode = true`.
 
-The facade supports the package and solver behavior shipped by the 0.3.13 core
+The facade supports the package and solver behavior shipped by the `0.4.4` core
 crates. Ephemeral resolution and selective parent-variable policy are not part
-of this initial embedding API. No parallel dependency solver is introduced.
+of this embedding API. No parallel dependency solver is introduced.
 
 The public types and methods in `rez_next_runtime` are the supported embedding
 surface. Patch releases do not intentionally break it. Before 1.0, a required

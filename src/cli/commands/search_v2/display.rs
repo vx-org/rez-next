@@ -57,7 +57,7 @@ fn display_table_format(results: &[SearchResult], args: &SearchArgs) -> RezCoreR
             .package
             .version
             .as_ref()
-            .map(|v| format!("{:?}", v))
+            .map(|v| v.as_str().to_string())
             .unwrap_or_else(|| "unknown".to_string());
 
         if args.verbose {
@@ -100,7 +100,7 @@ fn display_json_format(results: &[SearchResult]) -> RezCoreResult<()> {
         .map(|result| {
             serde_json::json!({
                 "name": result.package.name,
-                "version": result.package.version.as_ref().map(|v| format!("{:?}", v)),
+                "version": result.package.version.as_ref().map(|v| v.as_str().to_string()),
                 "description": result.package.description,
                 "tools": result.package.tools,
                 "requires": result.package.requires,
@@ -128,7 +128,7 @@ fn display_detailed_format(results: &[SearchResult], _args: &SearchArgs) -> RezC
         println!("--- {} ---", result.package.name);
 
         if let Some(ref version) = result.package.version {
-            println!("Version: {:?}", version);
+            println!("Version: {}", version.as_str());
         }
 
         if let Some(ref desc) = result.package.description {

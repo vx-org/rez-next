@@ -3,9 +3,9 @@
 This document defines which parts of rez-next are covered by SemVer, and how that
 promise is enforced in CI.
 
-rez-next is pre-1.0 and every crate currently sits at `0.3.13`. Under the
+rez-next is pre-1.0 and every crate currently sits at `0.4.4`. Under the
 [0.x SemVer rules](https://doc.rust-lang.org/cargo/reference/semver.html), a
-breaking change requires a **minor** bump (`0.3.x` -> `0.4.0`) and an additive
+breaking change requires a **minor** bump (`0.4.x` -> `0.5.0`) and an additive
 change requires a **patch** bump.
 
 ## Which surface is the contract
@@ -238,12 +238,10 @@ visible in CI output.
 Config-related debt that is tracked but not yet resolved, recorded here so it is
 visible alongside the exemptions above.
 
-- **`RezCoreConfig` and `RezCoreError` need a minor bump, which now means
-  0.4.0.** The `#[non_exhaustive]` attributes above are one-off major breaks
-  that landed without a version bump, so a consumer running `cargo update` would
-  receive them silently. `RezCoreConfig` shipped that way in 0.3.12, so 0.3.x
-  can no longer absorb the bump; both must land in the next minor release that
-  includes `rez-next-common`. Tracked separately.
+- **`RezCoreConfig` and `RezCoreError` `#[non_exhaustive]` markers.** The
+  `#[non_exhaustive]` attributes above shipped as one-off major breaks prior
+  to `0.4.0` (now resolved by the `0.4.x` minor line). Keep the `warn`
+  exemptions visible until reviewed against a released `0.4.x` baseline.
 - **String-list settings are not path lists, on either input channel.**
   `implicit_packages`, `parent_variables` and `resetting_variables` are
   registered as `KeyType::StrList`. Upstream rez separates `StrList` values with

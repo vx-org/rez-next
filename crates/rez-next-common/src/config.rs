@@ -893,6 +893,21 @@ fn parse_config_layer(
         return load_python_config(path);
     }
 
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
+    {
+        let value = rez_next_config::parse_toml_to_json(content)
+            .map_err(|e| RezCoreError::ConfigError(format!("{display}: {e}")))?;
+        if !value.is_object() {
+            return Err(RezCoreError::ConfigError(format!(
+                "{display}: expected a mapping at the top level, got {}",
+                value_kind_name(&value)
+            )));
+        }
+        return Ok(value);
+    }
+
     // YAML is a superset of JSON, so one parse handles both formats.
     let value = serde_yaml::from_str::<serde_json::Value>(content)
         .map_err(|e| RezCoreError::ConfigError(format!("{display}: {e}")))?;
@@ -1394,6 +1409,33 @@ mod tests {
             assert_eq!(cfg.editor, "/bin/first");
             assert_eq!(cfg.browser, "/bin/second");
         });
+    }
+
+    #[test]
+    fn test_toml_config_file_is_parsed_and_merged() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for filename in ["rezconfig.toml", "rezconfig.TOML"] {
+            let file = write_config(
+                dir.path(),
+                filename,
+                "build_directory = '_toml_build'\npackages_path = ['/pkgs/a', '/pkgs/b']\nimplicit_packages = ['~platform=={system.platform}']\n",
+            );
+
+            with_config_files(&[&file], || {
+                let cfg = RezCoreConfig::try_load().expect("TOML config must load");
+                assert_eq!(cfg.build_directory, "_toml_build", "{filename}");
+                assert_eq!(
+                    cfg.packages_path,
+                    vec!["/pkgs/a".to_string(), "/pkgs/b".to_string()],
+                    "{filename}"
+                );
+                assert_eq!(
+                    cfg.implicit_packages,
+                    vec!["~platform=={system.platform}".to_string()],
+                    "{filename}"
+                );
+            });
+        }
     }
 
     #[test]

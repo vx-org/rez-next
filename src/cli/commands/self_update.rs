@@ -13,7 +13,7 @@ use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const REPO: &str = "loonghao/rez-next";
+const REPO: &str = "vx-org/rez-next";
 const BINARY_NAME: &str = "rez-next";
 
 /// Arguments for the self-update command
