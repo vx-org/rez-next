@@ -6,8 +6,9 @@ use crate::runtime::get_runtime;
 use crate::shell_utils::shell_type_from_str;
 use crate::solver_bindings::PySolverStatusMember;
 use crate::source_bindings::detect_current_shell;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyString};
 use rez_next_common::windows_process_environment;
 use rez_next_context::{ContextStatus, ResolvedContext};
 use rez_next_package::{PackageRequirement, Requirement};
@@ -54,12 +55,7 @@ pub struct PyResolvedContext {
     paths: Vec<PathBuf>,
 }
 
-#[pymethods]
 impl PyResolvedContext {
-    /// Create a new ResolvedContext by resolving the given package requirements.
-    /// Compatible with `rez.ResolvedContext(["python-3.9", "maya-2024"])`
-    #[new]
-    #[pyo3(signature = (packages, paths=None, add_implicit_packages=true))]
     pub fn new(
         py: Python<'_>,
         packages: Vec<String>,
@@ -116,24 +112,15 @@ impl PyResolvedContext {
         };
 
         // Build repository manager
-        let repo_manager = RepositoryManager::from_package_paths(
-            pkg_paths
-                .iter()
-                .map(|path| path.to_string_lossy().into_owned()),
-        )
-        .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))?;
+        let repo_manager = RepositoryManager::from_filesystem_paths(&pkg_paths);
 
         // Convert to Requirement for the resolver via string parsing
         let resolver_reqs: Vec<Requirement> = requirements
             .iter()
             .chain(&implicit_packages)
-            .map(|pr| {
-                let req_str = pr.to_string();
-                req_str
-                    .parse::<Requirement>()
-                    .unwrap_or_else(|_| Requirement::new(pr.name.clone()))
-            })
-            .collect();
+            .map(|pr| pr.to_string().parse::<Requirement>())
+            .collect::<Result<_, _>>()
+            .map_err(pyo3::exceptions::PyValueError::new_err)?;
 
         let rt = get_runtime();
 
@@ -143,8 +130,8 @@ impl PyResolvedContext {
             ..SolverConfig::default()
         };
         let mut resolver = DependencyResolver::new(Arc::clone(&repo_arc), solver_config);
-        let resolution = rt
-            .block_on(resolver.resolve_with_ephemerals(resolver_reqs))
+        let resolution = py
+            .detach(move || rt.block_on(resolver.resolve_with_ephemerals(resolver_reqs)))
             .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
 
         let mut context = ResolvedContext::from_requirements(requirements);
@@ -180,6 +167,54 @@ impl PyResolvedContext {
             inner: context,
             paths: pkg_paths,
         })
+    }
+}
+
+#[pymethods]
+impl PyResolvedContext {
+    /// Resolve an iterable of requests. Also accepts Rez's package_requests
+    /// and package_paths keywords without changing the legacy positional order.
+    #[new]
+    #[pyo3(signature = (packages=None, paths=None, add_implicit_packages=true, *, package_requests=None, package_paths=None))]
+    fn from_python(
+        py: Python<'_>,
+        packages: Option<&Bound<'_, PyAny>>,
+        paths: Option<Vec<String>>,
+        add_implicit_packages: bool,
+        package_requests: Option<&Bound<'_, PyAny>>,
+        package_paths: Option<Vec<String>>,
+    ) -> PyResult<Self> {
+        let requests = match (packages, package_requests) {
+            (Some(_), Some(_)) => {
+                return Err(PyTypeError::new_err(
+                    "specify only one of packages and package_requests",
+                ));
+            }
+            (None, None) => return Err(PyTypeError::new_err("missing package_requests")),
+            (Some(value), None) | (None, Some(value)) => value,
+        };
+        if paths.is_some() && package_paths.is_some() {
+            return Err(PyTypeError::new_err(
+                "specify only one of paths and package_paths",
+            ));
+        }
+        if requests.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(
+                "expected an iterable of package requests, got str",
+            ));
+        }
+        let packages = requests
+            .try_iter()?
+            .map(|item| {
+                let item = item?;
+                if let Ok(request) = item.extract::<PyPackageRequirement>() {
+                    Ok(request.0.to_string())
+                } else {
+                    item.extract::<String>()
+                }
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        Self::new(py, packages, paths.or(package_paths), add_implicit_packages)
     }
 
     fn __str__(&self) -> String {

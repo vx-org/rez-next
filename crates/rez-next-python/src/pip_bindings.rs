@@ -244,6 +244,7 @@ fn make_pip_repo_manager(
 #[pyfunction]
 #[pyo3(signature = (package_name, paths=None))]
 pub fn get_pip_dependencies(
+    py: Python<'_>,
     package_name: &str,
     paths: Option<Vec<String>>,
 ) -> PyResult<Vec<String>> {
@@ -257,16 +258,21 @@ pub fn get_pip_dependencies(
 
     let normalized_name = normalize_package_name(package_name);
     let mut dependents = Vec::new();
+    let mut unknown = 0usize;
 
     for family in &families {
-        // Get packages for this family
+        // Dependency discovery needs declarations, not executable hooks.
         let packages = rt
-            .block_on(repo_manager.find_packages(family))
+            .block_on(repo_manager.find_headers(family))
             .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
 
         // Check if any version of this package requires the given package
         for pkg in &packages {
-            for req in &pkg.requires {
+            let Some(requires) = pkg.requires.as_ref() else {
+                unknown += 1;
+                continue;
+            };
+            for req in requires {
                 // Extract package name from requirement (e.g., "numpy-1.25+" -> "numpy")
                 let req_name = req
                     .trim()
@@ -285,6 +291,15 @@ pub fn get_pip_dependencies(
         }
     }
 
+    if unknown > 0 {
+        let warnings = py.import("warnings")?;
+        warnings.call_method1("warn", (
+            format!("Dependency discovery skipped {unknown} package version(s) with dynamic Python requirements"),
+            py.get_type::<pyo3::exceptions::PyRuntimeWarning>(),
+            2,
+        ))?;
+    }
+    dependents.dedup();
     Ok(dependents)
 }
 

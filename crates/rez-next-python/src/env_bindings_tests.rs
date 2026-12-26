@@ -47,7 +47,7 @@ fn test_package_family_latest_version() {
     for ver in ["3.8.0", "3.9.0", "3.10.0", "3.11.0"] {
         family.add_package(make_pkg("python", ver));
     }
-    let latest = family.latest_version();
+    let latest = family.latest_version().unwrap();
     assert!(latest.is_some(), "latest_version must not be None");
     let latest_ver = latest.unwrap().0.version.unwrap();
     let valid = ["3.8.0", "3.9.0", "3.10.0", "3.11.0"];
@@ -61,7 +61,7 @@ fn test_package_family_latest_version() {
 #[test]
 fn test_package_family_empty_latest_is_none() {
     let family = PyPackageFamily::new("empty_pkg".to_string());
-    assert!(family.latest_version().is_none());
+    assert!(family.latest_version().unwrap().is_none());
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn test_package_family_iter_packages() {
     let mut family = PyPackageFamily::new("houdini".to_string());
     family.add_package(make_pkg("houdini", "19.5"));
     family.add_package(make_pkg("houdini", "20.0"));
-    let pkgs = family.iter_packages();
+    let pkgs = family.iter_packages().unwrap();
     assert_eq!(pkgs.len(), 2);
 }
 
@@ -215,13 +215,13 @@ fn test_package_family_latest_version_empty_returns_none() {
     family.add_package(PyPackage(Package::new("noverpkg".to_string())));
     // latest_version is the first element after sort — still Some (even if versionless)
     // This tests the method doesn't panic.
-    let _ = family.latest_version();
+    let _ = family.latest_version().unwrap();
 }
 
 #[test]
 fn test_package_family_iter_empty() {
     let family = PyPackageFamily::new("empty".to_string());
-    let pkgs = family.iter_packages();
+    let pkgs = family.iter_packages().unwrap();
     assert!(pkgs.is_empty());
 }
 

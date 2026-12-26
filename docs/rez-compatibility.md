@@ -37,7 +37,48 @@ behavioral change must retain Windows tests and compile cleanly for the full
 workspace so Linux and macOS CI can exercise their native path and shell
 branches.
 
-## Known parity gaps
+## Python context checks
+
+The same [context contract](../crates/rez-next-python/tests/test_upstream_context_contract.py)
+runs against the isolated Rez 3.4.0 distribution and the installed rez-next
+wheel. The same 12 cases also passed against Rez 3.1.0 on CPython 3.11 under
+Linux. `vx just upstream-contract` checks the 3.4.0 reference implementation.
+Install the two wheels into different environments because both supply `rez`.
+
+- `ResolvedContext` accepts `package_requests=` and `package_paths=`, plus
+  rez-next's original `packages=` and `paths=`. The original positional order
+  is preserved. Supplying both spellings of the same argument is an error.
+- Requests can be iterators of strings and native requirements, including
+  values returned by `requested_packages()`. `get_patched_request` supports
+  additions, type-aware replacements, subtractions, strict mode and rank
+  bounds for dotted versions. An edited request can be resolved again.
+- `which(cmd, parent_environ=...)` applies package actions to that parent.
+  The ambient path is only searched as a fallback when explicitly requested.
+- On Linux, host detection uses distributor and release fields from
+  `lsb-release` or `os-release` to avoid invalid package requests from display
+  names. It does not execute an external `lsb_release` program.
+- `Version("3.9.1") in VersionRange("3.9|3.11")` supports prefix alternatives.
+  A closed interval such as `3.7..3.14` includes `3.14` and excludes `3.14.1`.
+  Rust clients can opt into this predicate with `VersionRange::contains_rez`.
+  The legacy Rust `contains` API keeps its half-open interval behaviour.
+- The path loop emitted by `rez-bind python` is evaluated against the selected
+  variant at activation. The supported form appends `os.path.join(directory, entry)`
+  for each entry of `os.listdir(directory)` under the package root. Arbitrary
+  loop bodies, registry access, filesystem mutation and general exception
+  handling remain outside the native Rex subset.
+
+To check the real binding, install the wheel in one environment and upstream
+Rez in a second one using the same base interpreter. Run
+`python scripts/check_bound_python.py /path/to/upstream/rez-bind` with the
+wheel environment's Python. The script binds the base interpreter, not a
+virtual-environment redirector. It passes the base DLL directories on Windows,
+checks package paths, launches the selected interpreter, then removes its
+temporary repository.
+
+The [native session API](runtime-sdks.md) is a rez-next extension. It supports
+explicit targets and parent maps. A declaration-only Python family exposes
+`is_metadata_only` and its versions. Full package access and activation still
+raise if an unsupported Python hook prevents execution.
 
 ## Console-script compatibility
 
@@ -52,6 +93,8 @@ with an explicit status message because their native implementations are not
 available. This keeps scripts from silently selecting an incompatible
 operation.
 
+## Known parity gaps
+
 These official Rez surfaces are not yet claimed as fully compatible:
 
 | Surface | Current boundary |
@@ -59,7 +102,7 @@ These official Rez surfaces are not yet claimed as fully compatible:
 | `ResolvedContext` constructor options | The common packages/paths and `add_implicit_packages` workflows are supported; filters, caching controls, timestamps, and callback options remain to be added. |
 | `get_shell_code(..., style=...)` | The argument is accepted; non-default `OutputStyle` rendering is not implemented. |
 | `get_actions`, `execute_rex_code`, `execute_shell` | Package activation works, but these public action/subshell APIs remain a later batch. |
-| `retargeted`, `get_patched_request` | Context retargeting and patch-lock workflows remain a later batch. |
+| `retargeted`, patching | Context retargeting and arbitrary custom request objects remain unsupported. |
 | `write_to_buffer`, `read_from_buffer`, `from_dict` | File save/load exists; exact official buffer and dictionary schemas remain a later batch. |
 | Bundling and package-cache callbacks | CLI bundle/cache workflows exist, but the private `ResolvedContext` callback seams are intentionally not mirrored. |
 | Windows `system.arch` default | Upstream Rez 3.4 reports `platform.machine()` (`AMD64` on Windows x64), while `rez-next` currently reports Rust's `std::env::consts::ARCH` (`x86_64`). Existing Windows Rez corpora using `arch-AMD64` variants require `--no-implicit` or explicit `arch-x86_64` variants until aligned in a breaking minor release. |
