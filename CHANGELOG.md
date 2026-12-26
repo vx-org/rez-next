@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5](https://github.com/vx-org/rez-next/compare/v0.4.4...v0.4.5) (2026-12-26)
+
+
+### 🐛 Bug Fixes
+
+* **cli:** avoid double-parsing explicit filesystem repository specs ([7c27812](https://github.com/vx-org/rez-next/commit/7c27812ca2b61804880ffe679c79e14871aff238))
+* **cli:** route view and search packages_path through resolve_filesystem_paths ([304975d](https://github.com/vx-org/rez-next/commit/304975dd718021e666010716c9e705a6b071ceca))
+* **cli:** route view and search packages_path through resolve_filesystem_paths ([5d64ca5](https://github.com/vx-org/rez-next/commit/5d64ca54f62201a105ff3b2981566e410bc88ca6))
+* harden Windows activation, TOML config loading, self-update repo, and search output ([d6180ff](https://github.com/vx-org/rez-next/commit/d6180ff3167efa898b66c454921f5816843133e1))
+* **search:** route packages_path through resolve_filesystem_paths ([d1087d2](https://github.com/vx-org/rez-next/commit/d1087d26d749b3219ca553a49e880e1bc28ee0e7))
+* **search:** route packages_path through resolve_filesystem_paths ([0c9e34e](https://github.com/vx-org/rez-next/commit/0c9e34e75733e4082d3772d791f290fcd4a9e0e3))
+* **windows,config,cli:** fix activation pseudo-vars, TOML config loading, self-update repo, and search version display ([20574f5](https://github.com/vx-org/rez-next/commit/20574f53137d889679a5984f47ac15f5246d0e29))
+
 ## [0.4.4](https://github.com/vx-org/rez-next/compare/v0.4.3...v0.4.4) (2026-12-21)
 
 
