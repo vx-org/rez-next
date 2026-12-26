@@ -10,6 +10,12 @@ only need to run a release from the command line, use `rez-next release` or the
 
 ## Quick start
 
+Use `manager.set_install_base(path)` to direct one release to an explicit
+repository without changing the user's configuration. Integration tests
+should pass their own temporary repository. A build with multiple variants
+can reuse `BuildContextResolver` for repository lookups. Each solve still
+receives its own requests and environment.
+
 ```rust
 use rez_next_build::{ReleaseManager, ReleaseMode};
 

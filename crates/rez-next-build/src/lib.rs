@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 mod artifacts;
+mod build_context;
 mod builder;
 mod environment;
 pub mod process; // Build process (rez.build_process)
@@ -22,6 +23,7 @@ mod tests;
 pub mod vcs;
 
 pub use artifacts::*;
+pub use build_context::{BuildContextResolver, collect_build_context_requirements};
 pub use builder::*;
 pub use environment::*;
 pub use process::*; // Re-export process types for backward compat

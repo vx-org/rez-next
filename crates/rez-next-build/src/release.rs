@@ -3,17 +3,18 @@
 //! This module provides the core release workflow logic that orchestrates
 //! VCS validation, package building, tag creation, and metadata generation.
 
+use crate::build_context::expand_home;
 use crate::vcs::{ReleaseVCS, VCSMetadata, detect_vcs};
-use crate::{BuildManager, BuildOptions, BuildRequest};
+use crate::{
+    BuildContextResolver, BuildManager, BuildOptions, BuildRequest,
+    collect_build_context_requirements,
+};
 use rez_next_common::{RezCoreConfig, RezCoreError};
 use rez_next_context::{ContextConfig, EnvironmentManager, normalize_environment_paths};
 use rez_next_package::serialization::{PackageFormat, PackageSerializer};
-use rez_next_package::{
-    Package, PackageInstallLayout, PackageRequirement, Requirement, TestCommand,
-};
+use rez_next_package::{Package, PackageInstallLayout, TestCommand};
 use rez_next_release_hook::{ReleaseHookError, ReleaseHookEvent};
 use rez_next_repository::simple_repository::RepositoryManager;
-use rez_next_solver::{DependencyResolver, SolverConfig};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -148,6 +149,7 @@ pub struct ReleaseManager {
     ignore_existing_tag: Option<bool>,
     /// Explicit release hooks. `None` uses the configured global hook list.
     release_hooks: Option<Vec<String>>,
+    install_base: Option<PathBuf>,
     /// Reject a release when a newer version is already published.
     ensure_latest: bool,
     /// Optional zero-based variant selection. `None` releases every variant.
@@ -155,6 +157,12 @@ pub struct ReleaseManager {
 }
 
 impl ReleaseManager {
+    /// Set a destination repository for this manager only. The working
+    /// environment and the user's configured package paths are unchanged.
+    pub fn set_install_base(&mut self, directory: impl Into<PathBuf>) {
+        self.install_base = Some(directory.into());
+    }
+
     /// Create a new ReleaseManager
     pub fn new(mode: ReleaseMode, skip_build: bool, skip_tests: bool) -> Self {
         Self {
@@ -165,6 +173,7 @@ impl ReleaseManager {
             skip_repo_errors: false,
             ignore_existing_tag: None,
             release_hooks: None,
+            install_base: None,
             ensure_latest: true,
             variants: None,
         }
@@ -574,6 +583,9 @@ impl ReleaseManager {
 
     /// Get the repository root used for the selected release mode.
     fn get_install_base(&self) -> PathBuf {
+        if let Some(directory) = &self.install_base {
+            return directory.clone();
+        }
         let config = RezCoreConfig::load();
         match self.mode {
             ReleaseMode::Local | ReleaseMode::DryRun => {
@@ -672,9 +684,12 @@ impl ReleaseManager {
             ));
         }
 
+        let mut contexts = BuildContextResolver::default();
         for variant_index in variant_indices {
             let variant_requires = variant_index.map(|index| package.variants[index].clone());
-            let context = match resolve_build_context(package, variant_requires.as_deref()) {
+            let requirements =
+                collect_build_context_requirements(package, variant_requires.as_deref());
+            let context = match runtime.block_on(contexts.resolve(&requirements)) {
                 Ok(context) => context,
                 Err(error) => {
                     result.errors.push(format!(
@@ -1415,102 +1430,23 @@ vcs = {vcs}\n",
 
 /// Resolve the environment required to build one package variant.
 ///
-/// Release, CLI build, and Python bindings all use the same repository and
-/// solver path through this function. An empty requirement set intentionally
-/// returns `None`, allowing build systems that do not need a Rez context to
-/// start without touching package repositories.
+/// This synchronous convenience function uses an isolated build session.
+/// Reuse a [`BuildContextResolver`] across variants or when already inside Tokio.
 pub fn resolve_build_context(
     package: &Package,
     variant_requires: Option<&[String]>,
 ) -> Result<Option<rez_next_context::ResolvedContext>, RezCoreError> {
-    let mut requirement_strings = Vec::new();
-    for requirement in package
-        .requires
-        .iter()
-        .chain(package.build_requires.iter())
-        .chain(package.private_build_requires.iter())
-        .chain(variant_requires.unwrap_or(&[]).iter())
-    {
-        if !requirement_strings.contains(requirement) {
-            requirement_strings.push(requirement.clone());
-        }
-    }
-
-    if requirement_strings.is_empty() {
+    let requests = collect_build_context_requirements(package, variant_requires);
+    if requests.is_empty() {
         return Ok(None);
     }
-
-    let config = RezCoreConfig::load();
-    let repository_manager = RepositoryManager::from_package_paths(
-        config.packages_path.iter().map(|path| expand_home(path)),
-    )?;
-
-    let requirements = requirement_strings
-        .iter()
-        .map(|requirement| {
-            requirement.parse::<Requirement>().map_err(|error| {
-                RezCoreError::RequirementParse(format!(
-                    "Failed to parse build requirement '{}': {}",
-                    requirement, error
-                ))
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let context_requirements = requirement_strings
-        .iter()
-        .map(|requirement| {
-            PackageRequirement::parse(requirement).map_err(|error| {
-                RezCoreError::RequirementParse(format!(
-                    "Failed to parse build context requirement '{}': {}",
-                    requirement, error
-                ))
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let runtime = tokio::runtime::Runtime::new().map_err(|error| {
-        RezCoreError::BuildError(format!("Failed to create build context runtime: {error}"))
-    })?;
-    let mut resolver = DependencyResolver::new(
-        Arc::new(repository_manager),
-        SolverConfig {
-            strict_mode: true,
-            ..SolverConfig::default()
-        },
-    );
-    let resolution = runtime.block_on(resolver.resolve_build(requirements))?;
-
-    let mut context = rez_next_context::ResolvedContext::from_requirements(context_requirements);
-    context.resolved_packages = resolution
-        .resolved_packages
-        .into_iter()
-        .map(|info| info.try_materialized_package())
-        .collect::<Result<Vec<_>, _>>()?;
-    context.status = rez_next_context::ContextStatus::Resolved;
-
-    let context_config = ContextConfig {
-        inherit_parent_env: false,
-        ..ContextConfig::default()
-    };
-    let environment_manager = EnvironmentManager::new(context_config);
-    context.environment_vars =
-        runtime.block_on(environment_manager.generate_environment(&context.resolved_packages))?;
-
-    Ok(Some(context))
-}
-
-/// Expand `~` in path to the user's home directory
-fn expand_home(path: &str) -> String {
-    if path.starts_with("~") {
-        // Try to get home directory from environment variables
-        let home = std::env::var("HOME")
-            .or_else(|_| std::env::var("USERPROFILE"))
-            .unwrap_or_default();
-        if !home.is_empty() {
-            return path.replacen("~", &home, 1);
-        }
-    }
-    path.to_string()
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            RezCoreError::BuildError(format!("Failed to create build context runtime: {error}"))
+        })?;
+    runtime.block_on(BuildContextResolver::default().resolve(&requests))
 }
 
 #[cfg(test)]
@@ -1537,11 +1473,12 @@ version = "{}"
     }
 
     /// The directory `Local` mode installs a package version into.
-    fn install_dir_for(name: &str, version: &str) -> PathBuf {
-        let config = RezCoreConfig::load();
-        PathBuf::from(expand_home(&config.local_packages_path))
-            .join(name)
-            .join(version)
+    fn test_repository(source: &Path) -> PathBuf {
+        source.parent().unwrap().join("test-packages")
+    }
+
+    fn install_dir_for(source: &Path, name: &str, version: &str) -> PathBuf {
+        test_repository(source).join(name).join(version)
     }
 
     #[test]
@@ -2009,6 +1946,7 @@ version = "1.0.0"
         create_test_package(source_dir, name, version);
 
         let mut manager = ReleaseManager::new(ReleaseMode::Local, !build_and_test, !build_and_test);
+        manager.set_install_base(test_repository(source_dir));
         manager.set_skip_vcs_validation(true);
         manager.set_ignore_existing_tag(ignore_existing_tag);
 
@@ -2103,7 +2041,7 @@ version = "1.0.0"
         let source = temp_dir.path().join("src");
         fs::create_dir_all(&source).unwrap();
 
-        let installed = install_dir_for("released_pkg", "1.0.0");
+        let installed = install_dir_for(&source, "released_pkg", "1.0.0");
         fs::create_dir_all(&installed).unwrap();
         let installed_copy = installed.join("package.py");
         let sentinel = b"# the already-released package.py\n";
@@ -2153,13 +2091,14 @@ version = "1.0.0"
         )
         .unwrap();
 
-        let install_dir = install_dir_for("wedged_pkg", "1.0.0");
+        let install_dir = install_dir_for(&source, "wedged_pkg", "1.0.0");
         fs::create_dir_all(&install_dir).unwrap();
 
         // Occupy the canonical requirement subpath so only the variant fails.
         fs::write(install_dir.join("python-3.9"), "not a directory").unwrap();
 
         let mut manager = ReleaseManager::new(ReleaseMode::Local, false, true);
+        manager.set_install_base(test_repository(&source));
         manager.set_skip_vcs_validation(true);
         manager.set_ignore_existing_tag(Some(false));
 
@@ -2201,7 +2140,7 @@ version = "1.0.0"
         let source = temp_dir.path().join("src");
         fs::create_dir_all(&source).unwrap();
 
-        let installed = install_dir_for("fresh_pkg", "2.0.0");
+        let installed = install_dir_for(&source, "fresh_pkg", "2.0.0");
         fs::create_dir_all(&installed).unwrap();
 
         let (result, vcs) =
@@ -2227,9 +2166,10 @@ version = "1.0.0"
         fs::create_dir_all(&source).unwrap();
         init_git_repo(&source);
         create_test_package(&source, "provenance_pkg", "3.0.0");
-        fs::create_dir_all(install_dir_for("provenance_pkg", "3.0.0")).unwrap();
+        fs::create_dir_all(install_dir_for(&source, "provenance_pkg", "3.0.0")).unwrap();
 
         let mut manager = ReleaseManager::new(ReleaseMode::Local, true, true);
+        manager.set_install_base(test_repository(&source));
         manager.set_skip_vcs_validation(true);
         manager.set_ignore_existing_tag(Some(false));
         let vcs = std::sync::Arc::new(CountingTagVCS {
@@ -2245,7 +2185,7 @@ version = "1.0.0"
 
         assert!(result.success, "release failed: {:?}", result.errors);
         let installed = PackageSerializer::load_from_file(
-            &install_dir_for("provenance_pkg", "3.0.0").join("package.py"),
+            &install_dir_for(&source, "provenance_pkg", "3.0.0").join("package.py"),
         )
         .expect("installed package definition should remain parseable");
         assert!(installed.timestamp.is_some());
@@ -2289,7 +2229,7 @@ version = "1.0.0"
         let source = temp_dir.path().join("src");
         fs::create_dir_all(&source).unwrap();
 
-        let installed = install_dir_for("reissue_pkg", "1.0.0");
+        let installed = install_dir_for(&source, "reissue_pkg", "1.0.0");
         fs::create_dir_all(&installed).unwrap();
 
         let (result, vcs) =
@@ -2326,7 +2266,7 @@ version = "1.0.0"
         let source = temp_dir.path().join("src");
         fs::create_dir_all(&source).unwrap();
 
-        let installed = install_dir_for("legacy_pkg", "1.0.0");
+        let installed = install_dir_for(&source, "legacy_pkg", "1.0.0");
         fs::create_dir_all(&installed).unwrap();
 
         let (result, vcs) =
