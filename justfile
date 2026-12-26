@@ -73,18 +73,28 @@ runtime-lint:
 
 runtime-test:
     cargo test -p rez-next-runtime --locked
+    cargo test -p rez-next-runtime --no-default-features --locked
+
+# Verify the installed upstream Python distribution without the rez-next shim.
+upstream-contract:
+    vx uv run --no-project --with "rez==3.4.0" --with "pytest>=8,<9.2" python -I -m pytest --noconftest -q crates/rez-next-python/tests/test_upstream_context_contract.py
+
+# Keep the host bindings and language-server dependencies off the CLI build path.
+sdk-test:
+    cargo fmt --manifest-path sdk/Cargo.toml --all -- --check
+    cargo fmt --manifest-path examples/rez-lsp-integration/Cargo.toml -- --check
+    cargo clippy --manifest-path sdk/Cargo.toml --workspace --all-targets --locked -- -D warnings
+    cargo clippy --manifest-path examples/rez-lsp-integration/Cargo.toml --all-targets --locked -- -D warnings
+    cargo test --manifest-path examples/rez-lsp-integration/Cargo.toml --locked
+    vx uv run --no-project python scripts/package_sdks.py --debug --check
+
+# Create native release artifacts and install both into standalone projects.
+sdk-package:
+    vx uv run --no-project python scripts/package_sdks.py --out dist/portable-sdk --check
 
 # Verify the complete SDK dependency closure before its next registry release.
 runtime-package-check:
-    # Keep this list closed under workspace-internal dependencies, and keep it in
-    # a single cargo package invocation. Cargo resolves a path dependency locally
-    # only for crates packaged in that same invocation, so a dependency that is
-    # missing here - or split into a separate cargo package call - is resolved from
-    # crates.io and fails whenever its version is not published yet.
-    # Note this is only discriminating from the release branch: on a branch whose
-    # dependencies are all already published, the check passes either way.
-    vx cargo package -p rez-next-config -p rez-next-common -p rez-next-version -p rez-next-rex -p rez-next-package -p rez-next-repository -p rez-next-context -p rez-next-solver -p rez-next-runtime --locked
-    vx uv run --no-project python scripts/check_runtime_package.py --metadata-only
+    vx uv run --no-project python scripts/check_runtime_package.py --stage-workspace
 
 # Requires the selected core dependency versions to be public on crates.io.
 runtime-registry-check:
@@ -139,25 +149,27 @@ pre-commit-update:
 
 # ── Python ─────────────────────────────────────────────────────────────────
 
-# Build Python wheel with maturin develop (for local testing)
+# Sync locked test tools without compiling a release wheel first.
+# Maturin owns the single editable build used by the test recipes below.
 py-build:
-    cd crates/rez-next-python && vx uv run --locked --extra test python -m maturin develop --features pyo3/extension-module
+    cd crates/rez-next-python && vx uv sync --locked --extra test --no-install-project --inexact
+    cd crates/rez-next-python && vx uv run --no-sync python -m maturin develop --features pyo3/extension-module --uv
 
 # Run Python compatibility tests
-py-test:
-    cd crates/rez-next-python && vx uv run --locked --extra test pytest tests/ -v --tb=short
+py-test: py-build
+    cd crates/rez-next-python && vx uv run --no-sync pytest tests/ -v --tb=short
 
 # Run Python compatibility tests (fast, stop on first failure)
-py-test-fast:
-    cd crates/rez-next-python && vx uv run --locked --extra test pytest tests/ -v --tb=short -x
+py-test-fast: py-build
+    cd crates/rez-next-python && vx uv run --no-sync pytest tests/ -v --tb=short -x
 
 # Run Python e2e tests only
-py-test-e2e:
-    cd crates/rez-next-python && vx uv run --locked --extra test pytest tests/ -v --tb=short -k "e2e or E2E or end_to_end"
+py-test-e2e: py-build
+    cd crates/rez-next-python && vx uv run --no-sync pytest tests/ -v --tb=short -k "e2e or E2E or end_to_end"
 
 # Run Python tests by module
-py-test-module MODULE:
-    cd crates/rez-next-python && vx uv run --locked --extra test pytest tests/ -v --tb=short -k "{{MODULE}}"
+py-test-module MODULE: py-build
+    cd crates/rez-next-python && vx uv run --no-sync pytest tests/ -v --tb=short -k "{{MODULE}}"
 
 # Format Python files with ruff
 py-fmt:
@@ -169,14 +181,16 @@ py-fmt:
 # these rules and are out of scope here.
 py-lint:
     vx ruff check crates/rez-next-python/
-    vx ruff check scripts/release.py tests/scripts/
+    # The extension also runs under the supported pre-tomllib interpreters.
+    vx ruff check --target-version py39 scripts/release.py tests/scripts/
+    vx ruff check scripts/check_vx_adapter.py scripts/check_bound_python.py scripts/package_sdks.py benchmarks/build_variants.py
 
 # Run the vx extension script tests (no rez_next install required)
 py-test-scripts:
     python -m pytest tests/scripts -v --tb=short
 
 # Build wheel + run lint and all Python tests (full Python CI flow)
-py-ci: py-lint py-build py-test
+py-ci: py-lint py-test
 
 # ── Packaging ──────────────────────────────────────────────────────────────
 
