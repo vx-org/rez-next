@@ -13,29 +13,6 @@ pub(super) fn parse_range_str(s: &str) -> Result<Vec<BoundSet>, RezCoreError> {
         return Ok(vec![BoundSet::none()]);
     }
 
-    // Handle rez ".." interval syntax: "1.0..2.0" = ">=1.0,<2.0"
-    // Note: must check before splitting on |
-    if s.contains("..") && !s.starts_with('.') {
-        // Only handle if it's a simple "a..b" form (no | or other operators in the whole string)
-        if let Some(dot_pos) = s.find("..") {
-            let left = &s[..dot_pos];
-            let right = &s[dot_pos + 2..];
-            // Both sides must look like version strings (not empty operators)
-            if !left.is_empty()
-                && !right.is_empty()
-                && !left.starts_with('>')
-                && !left.starts_with('<')
-                && !left.starts_with('=')
-                && !left.starts_with('!')
-                && !left.starts_with('~')
-            {
-                // "left..right" -> ">=left,<right"
-                let new_s = format!(">={},<{}", left.trim(), right.trim());
-                return parse_range_str(&new_s);
-            }
-        }
-    }
-
     // Split on | for OR (union)
     let or_parts: Vec<&str> = s.split('|').collect();
     let mut result = Vec::new();
@@ -93,8 +70,19 @@ pub(super) fn parse_conjunction(s: &str) -> Result<BoundSet, RezCoreError> {
         if part.is_empty() {
             continue;
         }
-        let bound = parse_single_constraint(part)?;
-        bounds.push(bound);
+        // Parse intervals after splitting both unions and conjunctions,
+        // so an exclusion after the interval remains a separate constraint.
+        if let Some((lo, hi)) = part.split_once("..") {
+            if lo.is_empty() || hi.is_empty() {
+                return Err(RezCoreError::VersionRange(format!(
+                    "Missing endpoint in '{part}'"
+                )));
+            }
+            bounds.push(Bound::Ge(Version::parse(lo.trim())?));
+            bounds.push(Bound::IntervalUpper(Version::parse(hi.trim())?));
+        } else {
+            bounds.push(parse_single_constraint(part)?);
+        }
     }
 
     if bounds.is_empty() {
@@ -225,9 +213,9 @@ pub(super) fn parse_single_constraint(s: &str) -> Result<Bound, RezCoreError> {
         return Ok(Bound::Lt(v));
     }
 
-    // No operator - treat as exact version (rez: bare version = "==version")
+    // Retain the distinction between a bare release and an explicit == request.
     let v = Version::parse(s).map_err(|e| {
         RezCoreError::VersionRange(format!("Invalid version constraint '{s}': {e}"))
     })?;
-    Ok(Bound::Eq(v))
+    Ok(Bound::Bare(v))
 }

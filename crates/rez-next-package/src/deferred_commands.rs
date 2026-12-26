@@ -2,8 +2,118 @@
 
 use rez_next_common::RezCoreError;
 use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
 
 const DEFERRED_PREFIX: &str = "__rez_next_deferred__\t";
+
+const DIRECTORY_PREFIX: &str = "__rez_next_append_entries__\t";
+
+/// A path-list append that needs the selected variant's actual install root.
+/// The encoded command contains data only. No Python code is evaluated.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct DirectoryAppend {
+    variable: String,
+    components: Vec<String>,
+}
+
+impl DirectoryAppend {
+    pub(crate) fn new(variable: &str, template: &str) -> Option<Self> {
+        let directory = Path::new(template);
+        let relative = directory
+            .strip_prefix("{this.root}")
+            .or_else(|_| directory.strip_prefix("{root}"))
+            .ok()?;
+        let components = relative
+            .components()
+            .map(|component| {
+                if let Component::Normal(name) = component {
+                    name.to_str().map(str::to_owned)
+                } else {
+                    None
+                }
+            })
+            .collect::<Option<_>>()?;
+        Some(Self {
+            variable: variable.to_owned(),
+            components,
+        })
+    }
+
+    pub(crate) fn encode(&self) -> Result<String, RezCoreError> {
+        Ok(format!(
+            "{DIRECTORY_PREFIX}{}",
+            serde_json::to_string(self)?
+        ))
+    }
+
+    /// Split at a complete deferred instruction, retaining ordinary Rex blocks.
+    pub fn split_next(commands: &str) -> Result<Option<(&str, Self, &str)>, RezCoreError> {
+        if !commands.contains(DIRECTORY_PREFIX) {
+            return Ok(None);
+        }
+        let mut offset = 0;
+        for line in commands.split_inclusive('\n') {
+            if let Some(json) = line.strip_prefix(DIRECTORY_PREFIX) {
+                let append: Self = serde_json::from_str(json)?;
+                return Ok(Some((
+                    &commands[..offset],
+                    append,
+                    &commands[offset + line.len()..],
+                )));
+            }
+            offset += line.len();
+        }
+        Ok(None)
+    }
+
+    /// Expand against the selected installation. Directory names remain path
+    /// data and are never interpolated into executable Rex source.
+    pub fn entries(self, root: &Path) -> Result<(String, Vec<PathBuf>), RezCoreError> {
+        if self.variable.is_empty()
+            || !self
+                .variable
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            return Err(RezCoreError::PackageParse(
+                "Invalid environment variable in directory append".into(),
+            ));
+        }
+        let mut directory = root.to_path_buf();
+        for part in self.components {
+            if !matches!(
+                Path::new(&part).components().collect::<Vec<_>>().as_slice(),
+                [Component::Normal(_)]
+            ) || part.contains(['/', '\\'])
+            {
+                return Err(RezCoreError::PackageParse(
+                    "Invalid package directory component".into(),
+                ));
+            }
+            directory.push(part);
+        }
+        let invalid = |error: std::io::Error| {
+            RezCoreError::ExecutionError(format!(
+                "Cannot list package directory {}: {error}",
+                directory.display()
+            ))
+        };
+        if !directory
+            .canonicalize()
+            .map_err(invalid)?
+            .starts_with(root.canonicalize().map_err(invalid)?)
+        {
+            return Err(RezCoreError::ExecutionError(
+                "Directory append must stay under the package root".into(),
+            ));
+        }
+        let entries = std::fs::read_dir(&directory)
+            .map_err(invalid)?
+            .map(|entry| entry.map(|entry| entry.path()).map_err(invalid))
+            .collect::<Result<_, _>>()?;
+        Ok((self.variable, entries))
+    }
+}
 
 pub fn defer_resolve_membership(
     commands: &str,

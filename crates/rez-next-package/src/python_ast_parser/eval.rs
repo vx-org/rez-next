@@ -258,6 +258,9 @@ impl PythonAstParser {
         &self,
         call: &rustpython_ast::ExprCall,
     ) -> Result<PythonValue, RezCoreError> {
+        if let Some(path) = self.joined_path(call) {
+            return Ok(PythonValue::String(path));
+        }
         if let Expr::Name(function) = &*call.func
             && call.args.is_empty()
             && call.keywords.is_empty()
@@ -367,6 +370,7 @@ impl PythonAstParser {
                 ("env", variable) => {
                     return Ok(PythonValue::String(format!("${variable}")));
                 }
+                ("this", "root") => return Ok(PythonValue::String("{this.root}".to_owned())),
                 ("this", "version") => {
                     if let Some(version) = self.context.variables.get("version") {
                         return Ok(version.clone());

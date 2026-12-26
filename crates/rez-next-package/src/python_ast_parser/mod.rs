@@ -7,8 +7,10 @@
 //! - `commands`: Rex DSL command parsing (`process_commands_function` etc.)
 
 mod commands;
+mod directory_paths;
 mod eval;
 mod extract;
+mod header;
 mod metadata;
 mod types;
 
@@ -18,6 +20,8 @@ use rez_next_version::Version;
 use rustpython_ast::{Expr, Stmt, Suite};
 use rustpython_parser::Parse;
 use types::{PackageData, ParsingContext};
+
+pub use header::PackageHeader;
 
 /// Advanced Python AST parser for package.py files
 #[derive(Default)]

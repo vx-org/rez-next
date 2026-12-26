@@ -101,6 +101,24 @@ impl VersionRange {
         true
     }
 
+    /// Test membership using Rez's component ordering, bare prefixes and
+    /// inclusive `a..b` intervals. The original `contains` predicate retains
+    /// the legacy Rust contract.
+    #[must_use]
+    pub fn contains_rez(&self, version: &Version) -> bool {
+        if !self.is_parsed {
+            return Self::parse(&self.range_str).is_ok_and(|range| range.contains_rez(version));
+        }
+        self.bound_sets.iter().any(|set| {
+            set.bounds
+                .iter()
+                .all(|bound| types::rez_bound_matches(bound, version))
+        }) && !self
+            .subtract_from
+            .iter()
+            .any(|excluded| excluded.contains_rez(version))
+    }
+
     /// Get the string representation
     pub fn as_str(&self) -> &str {
         &self.range_str
@@ -253,6 +271,8 @@ impl VersionRange {
                         | Bound::Le(v)
                         | Bound::Lt(v)
                         | Bound::Eq(v)
+                        | Bound::Bare(v)
+                        | Bound::IntervalUpper(v)
                         | Bound::Ne(v)
                         | Bound::Compatible(v) => {
                             versions.push(v.clone());

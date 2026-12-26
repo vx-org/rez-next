@@ -59,6 +59,20 @@ impl Version {
         &self.string_repr
     }
 
+    /// Compare explicit Rez version components without implicit trailing
+    /// zeros. A proper prefix precedes any version extending that prefix.
+    pub fn cmp_components(&self, other: &Self) -> Ordering {
+        if self.is_inf() || other.is_inf() {
+            return self.is_inf().cmp(&other.is_inf());
+        }
+        self.tokens
+            .iter()
+            .zip(&other.tokens)
+            .map(|(a, b)| Self::compare_single_token(a, b))
+            .find(|order| !order.is_eq())
+            .unwrap_or_else(|| self.len().cmp(&other.len()))
+    }
+
     /// Return whether this version begins with every token in `prefix`.
     pub fn has_prefix(&self, prefix: &Version) -> bool {
         self.tokens.len() >= prefix.tokens.len()

@@ -5,7 +5,10 @@ use crate::{
 };
 use regex::{Captures, Regex};
 use rez_next_common::RezCoreError;
-use rez_next_package::{Package, deferred_commands::materialize_deferred_commands};
+use rez_next_package::{
+    Package,
+    deferred_commands::{DirectoryAppend, materialize_deferred_commands},
+};
 use rez_next_rex::{RexAction, RexActionType, RexEnvironment, RexExecutor};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -347,13 +350,28 @@ impl EnvironmentManager {
             resolved_ephemeral_names,
             building,
         )?;
-        executor.execute_commands(
-            &commands,
-            &package.name,
-            Some(&package_root),
-            package.version.as_ref().map(|v| v.as_str()),
-        )?;
-        for action in executor.get_actions() {
+        let mut preceding = Vec::new();
+        let mut remaining = commands.as_str();
+        let version = package.version.as_ref().map(|v| v.as_str());
+        while let Some((before, append, after)) = DirectoryAppend::split_next(remaining)? {
+            if !before.is_empty() {
+                executor.execute_commands(before, &package.name, Some(&package_root), version)?;
+                preceding.extend_from_slice(executor.get_actions());
+                executor.clear();
+            }
+            let (name, entries) = append.entries(Path::new(&package_root))?;
+            for entry in entries {
+                let mut action =
+                    RexAction::append_path(&name, entry.to_string_lossy().into_owned());
+                action.source_package = Some(package.name.clone());
+                preceding.push(action);
+            }
+            remaining = after;
+        }
+        if !remaining.is_empty() {
+            executor.execute_commands(remaining, &package.name, Some(&package_root), version)?;
+        }
+        for action in preceding.iter().chain(executor.get_actions()) {
             let definition = match &action.action_type {
                 RexActionType::Setenv { name, value } => {
                     Some((name.clone(), EnvOperation::Set(value.clone())))
