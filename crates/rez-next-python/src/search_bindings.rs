@@ -105,7 +105,9 @@ impl PyPackageSearcher {
         };
 
         let searcher = PackageSearcher::new(opts);
-        let result_set = searcher.search();
+        let result_set = searcher
+            .try_search()
+            .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
 
         let list = PyList::empty(py);
         for r in result_set.results {
@@ -162,7 +164,9 @@ pub fn search_package_names(pattern: &str, paths: Option<Vec<String>>) -> PyResu
         include_hidden: false,
     };
     let searcher = PackageSearcher::new(opts);
-    let result_set = searcher.search();
+    let result_set = searcher
+        .try_search()
+        .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
     Ok(result_set
         .family_names()
         .into_iter()
@@ -190,7 +194,9 @@ pub fn search_latest_packages(
         include_hidden: false,
     };
     let searcher = PackageSearcher::new(opts);
-    let result_set = searcher.search();
+    let result_set = searcher
+        .try_search()
+        .map_err(|err| pyo3::exceptions::PyValueError::new_err(err.to_string()))?;
 
     let list = PyList::empty(py);
     for r in result_set.results {
