@@ -41,17 +41,52 @@ impl PythonAstParser {
     /// Parse a package.py file using Python AST.
     pub fn parse_package_py(content: &str) -> Result<Package, RezCoreError> {
         let mut parser = Self::new();
-        parser.parse_package_py_with_context(content)
+        parser.parse_package_py_with_context(content, false)
+    }
+
+    /// Repository discovery can defer activation functions. All metadata,
+    /// including variant requirements, must still parse without running Python.
+    pub fn parse_repository_package(content: &str) -> Result<Package, RezCoreError> {
+        Self::new().parse_package_py_with_context(content, true)
     }
 
     /// Parse a package.py file with context tracking
-    fn parse_package_py_with_context(&mut self, content: &str) -> Result<Package, RezCoreError> {
+    fn parse_package_py_with_context(
+        &mut self,
+        content: &str,
+        defer_hooks: bool,
+    ) -> Result<Package, RezCoreError> {
         let ast = Suite::parse(content, "package.py")
             .map_err(|e| RezCoreError::PackageParse(format!("Python syntax error: {}", e)))?;
 
         let mut package_data = PackageData::new();
 
         for stmt in &ast {
+            if defer_hooks
+                && let Stmt::FunctionDef(function) = stmt
+                && matches!(
+                    function.name.as_str(),
+                    "pre_commands" | "commands" | "post_commands"
+                )
+            {
+                use crate::deferred_commands::PythonHook;
+                // Trust is checked at activation. A cached discovery result
+                // must never lose an included hook when the host opts in later.
+                if Self::function_has_decorator(function, "include")
+                    || self
+                        .process_function_definition(function, &mut package_data)
+                        .is_err()
+                {
+                    let phase = function.name.as_str();
+                    let reference = Some(PythonHook::encode(phase, content));
+                    match phase {
+                        "pre_commands" => package_data.pre_commands = reference,
+                        "post_commands" => package_data.post_commands = reference,
+                        _ => package_data.commands_function = reference,
+                    }
+                }
+                continue;
+            }
             self.process_statement(stmt, &mut package_data)?;
         }
 

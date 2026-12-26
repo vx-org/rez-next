@@ -15,6 +15,8 @@ rez-next-common = { version = "0.4.4", path = "../rez-next-common" } # x-release
 rez-next-version = { version = "0.4.4", path = "../rez-next-version" } # x-release-please-version
 rez-next-package = { version = "0.4.4", path = "../rez-next-package" } # x-release-please-version
 rez-next-rex = { version = "0.4.4", path = "../rez-next-rex" } # x-release-please-version
+rez-next-repository = { version = "0.4.4", path = "../rez-next-repository" } # x-release-please-version
+rez-next-solver = { version = "0.4.4", path = "../rez-next-solver" } # x-release-please-version
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

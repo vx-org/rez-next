@@ -7,7 +7,7 @@ use regex::{Captures, Regex};
 use rez_next_common::RezCoreError;
 use rez_next_package::{
     Package,
-    deferred_commands::{DirectoryAppend, materialize_deferred_commands},
+    deferred_commands::{DirectoryAppend, PythonHook, materialize_deferred_commands},
 };
 use rez_next_rex::{RexAction, RexActionType, RexEnvironment, RexExecutor};
 use serde::{Deserialize, Serialize};
@@ -153,7 +153,7 @@ impl EnvironmentManager {
         &self,
         packages: &[Package],
     ) -> Result<RexEnvironment, RezCoreError> {
-        self.generate_rex_environment_with_ephemerals(packages, &HashSet::new())
+        self.generate_rex_environment_with_ephemerals(packages, &HashSet::new(), None)
             .await
     }
 
@@ -161,9 +161,9 @@ impl EnvironmentManager {
         &self,
         packages: &[Package],
         resolved_ephemeral_names: &HashSet<String>,
+        package_paths: Option<&str>,
     ) -> Result<RexEnvironment, RezCoreError> {
         let mut env_vars = self.base_env.clone();
-        let mut env_definitions = Vec::new();
         let mut shell_actions = Vec::new();
         let mut priority = 0;
         let resolved_package_names = packages
@@ -179,9 +179,19 @@ impl EnvironmentManager {
 
         // Package metadata is available to every Rex phase.
         for package in packages {
-            env_definitions.extend(self.package_metadata_definitions(package, priority));
+            for definition in self.package_metadata_definitions(package, priority) {
+                self.apply_env_definition(&mut env_vars, &definition)?;
+            }
             priority += 1;
         }
+
+        let hooks = crate::python_hooks::HookContext {
+            packages,
+            ephemerals: resolved_ephemeral_names,
+            parent: &self.parent_env,
+            paths: package_paths,
+            building,
+        };
 
         // Rez runs each command phase across the whole resolve before advancing
         // to the next phase. In particular, pre_commands must finish before any
@@ -195,15 +205,21 @@ impl EnvironmentManager {
         for commands_for in command_phases {
             for package in packages {
                 if let Some(commands) = commands_for(package) {
-                    let (definitions, actions) = self.rex_effects(
-                        package,
-                        commands,
-                        priority,
-                        &resolved_package_names,
-                        resolved_ephemeral_names,
-                        building,
-                    )?;
-                    env_definitions.extend(definitions);
+                    let actions = if let Some(hook) = PythonHook::decode(commands)? {
+                        hooks.run(package, hook, &env_vars).await?
+                    } else {
+                        Self::rex_actions(
+                            package,
+                            commands,
+                            &resolved_package_names,
+                            resolved_ephemeral_names,
+                            building,
+                        )?
+                    };
+                    let (definitions, actions) = Self::rex_effects(package, priority, actions)?;
+                    for definition in definitions {
+                        self.apply_env_definition(&mut env_vars, &definition)?;
+                    }
                     shell_actions.extend(actions);
                 }
                 priority += 1;
@@ -218,20 +234,15 @@ impl EnvironmentManager {
             ) {
                 continue;
             }
-            env_definitions.push(EnvVarDefinition {
-                name: name.clone(),
-                operation: EnvOperation::Set(value.clone()),
-                source_package: None,
-                priority,
-            });
-        }
-
-        // Sort by priority (lower priority first)
-        env_definitions.sort_by_key(|def| def.priority);
-
-        // Apply environment variable definitions
-        for env_def in env_definitions {
-            self.apply_env_definition(&mut env_vars, &env_def)?;
+            self.apply_env_definition(
+                &mut env_vars,
+                &EnvVarDefinition {
+                    name: name.clone(),
+                    operation: EnvOperation::Set(value.clone()),
+                    source_package: None,
+                    priority,
+                },
+            )?;
         }
 
         // Handle PATH modifications
@@ -306,13 +317,9 @@ impl EnvironmentManager {
                     package
                         .version
                         .as_ref()
-                        .and_then(|version| match index {
-                            0 => version.major(),
-                            1 => version.minor(),
-                            2 => version.patch(),
-                            _ => None,
-                        })
-                        .map_or_else(String::new, |component| component.to_string()),
+                        .and_then(|version| version.component(index))
+                        .unwrap_or_default()
+                        .to_owned(),
                 ),
                 source_package: Some(package.name.clone()),
                 priority,
@@ -322,18 +329,14 @@ impl EnvironmentManager {
         definitions
     }
 
-    /// Convert one package command phase into environment definitions.
-    fn rex_effects(
-        &self,
+    /// Evaluate native Rex without a Python interpreter.
+    fn rex_actions(
         package: &Package,
         commands: &str,
-        priority: i32,
         resolved_package_names: &HashSet<String>,
         resolved_ephemeral_names: &HashSet<String>,
         building: bool,
-    ) -> Result<(Vec<EnvVarDefinition>, Vec<RexAction>), RezCoreError> {
-        let mut definitions = Vec::new();
-        let mut shell_actions = Vec::new();
+    ) -> Result<Vec<RexAction>, RezCoreError> {
         let package_root = Self::package_root(package);
         let mut executor = RexExecutor::new();
 
@@ -371,7 +374,18 @@ impl EnvironmentManager {
         if !remaining.is_empty() {
             executor.execute_commands(remaining, &package.name, Some(&package_root), version)?;
         }
-        for action in preceding.iter().chain(executor.get_actions()) {
+        preceding.extend_from_slice(executor.get_actions());
+        Ok(preceding)
+    }
+
+    fn rex_effects(
+        package: &Package,
+        priority: i32,
+        actions: Vec<RexAction>,
+    ) -> Result<(Vec<EnvVarDefinition>, Vec<RexAction>), RezCoreError> {
+        let mut definitions = Vec::new();
+        let mut shell_actions = Vec::new();
+        for action in actions {
             let definition = match &action.action_type {
                 RexActionType::Setenv { name, value } => {
                     Some((name.clone(), EnvOperation::Set(value.clone())))
@@ -406,10 +420,17 @@ impl EnvironmentManager {
                     name.clone(),
                     EnvOperation::Set(RESET_OPERATION_MARKER.to_string()),
                 )),
+                RexActionType::Stop { message } => {
+                    return Err(RezCoreError::ExecutionError(
+                        message.clone().unwrap_or_else(|| {
+                            format!("{} stopped environment activation", package.name)
+                        }),
+                    ));
+                }
                 _ => None,
             };
             let Some((name, operation)) = definition else {
-                shell_actions.push(action.clone());
+                shell_actions.push(action);
                 continue;
             };
             definitions.push(EnvVarDefinition {

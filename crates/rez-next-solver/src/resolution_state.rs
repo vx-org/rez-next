@@ -44,9 +44,6 @@ pub(crate) struct ResolutionState {
     /// Conflict requirements contributed by each currently selected package.
     pub(crate) package_conflict_requirements: HashMap<String, Vec<Requirement>>,
 
-    /// Satisfied requirements (to avoid duplicates)
-    pub(crate) satisfied_requirements: HashSet<String>,
-
     /// Exact package version/variant decisions rejected while backtracking.
     rejected_resolutions: HashMap<String, HashSet<ResolutionDecision>>,
 
@@ -78,7 +75,6 @@ impl ResolutionState {
             active_requirements: HashMap::new(),
             package_requirements: HashMap::new(),
             package_conflict_requirements: HashMap::new(),
-            satisfied_requirements: HashSet::new(),
             rejected_resolutions: HashMap::new(),
             dep_graph: HashMap::new(),
             packages_considered: 0,
@@ -155,6 +151,79 @@ impl ResolutionState {
         None
     }
 
+    /// Rez gives earlier requests priority, then sorts remaining families by
+    /// name. Move the first pending transitive dependency ahead of its consumer
+    /// until every package can be activated. Called only after cycle detection.
+    pub(crate) fn order_for_activation(&mut self) {
+        if self.dep_graph.is_empty() {
+            return;
+        }
+        let mut requested = HashMap::new();
+        for (rank, request) in self.original_requirements.iter().enumerate() {
+            if !request.conflict {
+                requested.entry(request.name.as_str()).or_insert(rank);
+            }
+        }
+        let mut pending: Vec<&str> = self
+            .resolved_packages
+            .iter()
+            .map(|pkg| pkg.package.name.as_str())
+            .collect();
+        pending.sort_unstable_by_key(|name| {
+            (requested.get(name).copied().unwrap_or(usize::MAX), *name)
+        });
+        let mut order = HashMap::new();
+        let mut reachable = HashSet::new();
+        let mut stack = Vec::new();
+        while let Some(&name) = pending.first() {
+            reachable.clear();
+            stack.push(name);
+            while let Some(current) = stack.pop() {
+                if let Some(dependencies) = self.dep_graph.get(current) {
+                    for dependency in dependencies {
+                        if !order.contains_key(dependency.as_str())
+                            && reachable.insert(dependency.as_str())
+                        {
+                            stack.push(dependency.as_str());
+                        }
+                    }
+                }
+            }
+            if let Some(index) = pending.iter().position(|name| reachable.contains(name)) {
+                pending[..=index].rotate_right(1);
+            } else {
+                order.insert(name.to_owned(), order.len());
+                pending.remove(0);
+            }
+        }
+        self.resolved_packages
+            .sort_unstable_by_key(|pkg| order[pkg.package.name.as_str()]);
+    }
+
+    /// A pinned dependency can require changing its parent first. Trace the
+    /// conflicting constraints back to their sources, then revisit the newest
+    /// decisions before sacrificing an earlier (especially requested) version.
+    pub(crate) fn backtrack_order(&self, mut sources: Vec<String>) -> Vec<String> {
+        let mut affected = HashSet::new();
+        while let Some(source) = sources.pop() {
+            if !affected.insert(source.clone()) {
+                continue;
+            }
+            for (name, edges) in &self.dep_graph {
+                if edges.contains(&source) {
+                    sources.push(name.clone());
+                }
+            }
+        }
+        self.resolved_packages
+            .iter()
+            .rev()
+            .map(|info| &info.package.name)
+            .filter(|name| affected.contains(*name))
+            .cloned()
+            .collect()
+    }
+
     /// Replace the dependency contribution of a selected package.
     ///
     /// A package version replacement must also replace its dependency constraints;
@@ -166,20 +235,38 @@ impl ResolutionState {
         requirements: Vec<Requirement>,
         conflicts: Vec<Requirement>,
     ) {
+        let replacing = self.package_requirements.contains_key(&package_name);
+        if !replacing {
+            // Adding edges cannot orphan an existing selection. Queue only
+            // the new constraints, including any late exclusions on packages
+            // we have already visited.
+            for requirement in &requirements {
+                if !requirement.weak {
+                    self.record_dependency(&package_name, &requirement.name);
+                }
+                self.insert_active_requirement(requirement.clone());
+                self.requirement_queue.push_back(requirement.clone());
+            }
+            for conflict in &conflicts {
+                if !self.conflict_requirements.contains(conflict) {
+                    self.conflict_requirements.push(conflict.clone());
+                    if let Some(required) = self
+                        .active_requirements
+                        .get(&conflict.name)
+                        .and_then(|requests| requests.iter().find(|r| !r.weak))
+                    {
+                        self.requirement_queue.push_back(required.clone());
+                    }
+                }
+            }
+        }
         self.package_requirements
             .insert(package_name.clone(), requirements);
         self.package_conflict_requirements
             .insert(package_name, conflicts);
-        self.prune_orphaned_packages();
-        self.rebuild_constraints();
-
-        self.requeue_active_requirements();
-        self.satisfied_requirements.clear();
-        let failed_requirements = std::mem::take(&mut self.failed_requirements);
-        self.failed_requirements = failed_requirements
-            .into_iter()
-            .filter(|requirement| self.is_requirement_active(requirement))
-            .collect();
+        if replacing {
+            self.rebuild_after_removal();
+        }
     }
 
     pub(crate) fn remove_resolved_package(&mut self, package_name: &str) {
@@ -187,10 +274,13 @@ impl ResolutionState {
             .retain(|resolved| resolved.package.name != package_name);
         self.package_requirements.remove(package_name);
         self.package_conflict_requirements.remove(package_name);
+        self.rebuild_after_removal();
+    }
+
+    fn rebuild_after_removal(&mut self) {
         self.prune_orphaned_packages();
         self.rebuild_constraints();
         self.requeue_active_requirements();
-        self.satisfied_requirements.clear();
         let failed_requirements = std::mem::take(&mut self.failed_requirements);
         self.failed_requirements = failed_requirements
             .into_iter()
@@ -215,12 +305,16 @@ impl ResolutionState {
     }
 
     pub(crate) fn is_resolution_rejected(&self, resolved: &ResolvedPackageInfo) -> bool {
+        self.is_rejected(&resolved.package, resolved.variant_index)
+    }
+
+    pub(crate) fn is_rejected(&self, package: &Package, variant_index: Option<usize>) -> bool {
         self.rejected_resolutions
-            .get(&resolved.package.name)
+            .get(&package.name)
             .is_some_and(|resolutions| {
                 resolutions.contains(&ResolutionDecision {
-                    version: resolved.package.version.clone(),
-                    variant_index: resolved.variant_index,
+                    version: package.version.clone(),
+                    variant_index,
                 })
             })
     }
@@ -242,7 +336,9 @@ impl ResolutionState {
         let package_requirements = self.package_requirements.clone();
         for (source, requirements) in package_requirements {
             for requirement in requirements {
-                self.record_dependency(&source, &requirement.name);
+                if !requirement.weak {
+                    self.record_dependency(&source, &requirement.name);
+                }
                 self.insert_active_requirement(requirement);
             }
         }
@@ -308,29 +404,13 @@ impl ResolutionState {
             .retain(|package_name, _| reachable.contains(package_name));
     }
 
-    pub(crate) fn mark_requirement_satisfied(
-        &mut self,
-        requirement: &Requirement,
-        _package_name: String,
-    ) {
-        let req_key = format!(
-            "{}:{}",
-            requirement.name,
-            requirement
-                .version_constraint
-                .as_ref()
-                .map(|v| format!("{:?}", v))
-                .unwrap_or_default()
-        );
-        self.satisfied_requirements.insert(req_key);
-    }
-
     pub(crate) fn find_satisfying_package(
         &self,
         requirement: &Requirement,
     ) -> Option<&ResolvedPackageInfo> {
         self.resolved_packages.iter().find(|pkg| {
             pkg.package.name == requirement.name
+                && self.check_explicit_conflicts(&pkg.package).is_none()
                 && pkg
                     .package
                     .version

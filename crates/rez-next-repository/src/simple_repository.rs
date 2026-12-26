@@ -280,6 +280,16 @@ impl RepositoryManager {
 
     /// Find packages across all repositories
     pub async fn find_packages(&self, name: &str) -> Result<Vec<Arc<Package>>, RezCoreError> {
+        let packages = self.find_candidates(name).await?;
+        for package in &packages {
+            rez_next_package::deferred_commands::check_python_hooks(package)?;
+        }
+        Ok(packages)
+    }
+
+    /// Solve against validated package metadata. Only a selected installation
+    /// needs to support activation. Discovery never executes a package hook.
+    pub async fn find_candidates(&self, name: &str) -> Result<Vec<Arc<Package>>, RezCoreError> {
         let mut all_packages = Vec::new();
 
         for repository in &self.repositories {

@@ -240,6 +240,11 @@ impl Version {
         self.tokens.len()
     }
 
+    /// The original token, including non-numeric labels and leading zeroes.
+    pub fn component(&self, index: usize) -> Option<&str> {
+        self.tokens.get(index).map(String::as_str)
+    }
+
     /// Get the major version component (first token as u64), if available
     pub fn major(&self) -> Option<u64> {
         self.tokens.first().and_then(|t| t.parse::<u64>().ok())

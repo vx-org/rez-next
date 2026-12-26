@@ -34,6 +34,95 @@ def commands():
     return repo
 
 
+def test_late_requirements_and_dynamic_activation(repository, monkeypatch):
+    monkeypatch.setenv("REZ_NEXT_TRUSTED_PYTHON", sys.executable)
+    monkeypatch.setenv("USE_LEGACY_ENGINE", "1")
+    folder = repository / "converter" / "2.0.dev"
+    folder.mkdir(parents=True)
+    (folder / "package.py").write_text(
+        """name = "converter"
+version = "2.0.dev"
+@late()
+def requires():
+    import os
+    if "USE_LEGACY_ENGINE" in os.environ:
+        return ["sdk_python-3.9"]
+    return ["sdk_python-3.11"]
+def pre_commands():
+    env.PREPARED = "ready"
+def commands():
+    import os
+    def output_directory(number):
+        return os.path.join(str(this.root), "output", str(number))
+    try:
+        number = int(str(version.major))
+    except ValueError:
+        stop("expected a numeric major version")
+    if not building and "sdk_python" in resolve:
+        env.OUTPUT_DIR = output_directory(number)
+def post_commands():
+    try:
+        env.STATUS = str(env.PREPARED) + "-" + str(resolve["sdk_python"].version)
+    except KeyError:
+        stop("engine missing")
+""",
+        encoding="utf-8",
+    )
+    ctx = ResolvedContext(
+        ["converter==2.0.dev"], package_paths=[str(repository)], add_implicit_packages=False
+    )
+    assert [pkg.name for pkg in ctx.resolved_packages] == ["sdk_python", "converter"]
+    env = ctx.get_environ(parent_environ={})
+    assert Path(env["OUTPUT_DIR"]) == folder / "output" / "2"
+    assert env["STATUS"] == "ready-3.9.0"
+
+
+def test_unselected_hooks_and_variant_priority(repository):
+    for version, body in (
+        ("1", "def commands():\n    raise RuntimeError('must not run')"),
+        ("2", "variants = [['sdk_python-3.9'], ['sdk_python-3.11']]"),
+    ):
+        folder = repository / "viewer" / version
+        folder.mkdir(parents=True)
+        (folder / "package.py").write_text(
+            f"name = 'viewer'\nversion = '{version}'\n{body}\n", encoding="utf-8"
+        )
+    ctx = ResolvedContext(
+        ["viewer==2"], package_paths=[str(repository)], add_implicit_packages=False
+    )
+    viewer = ctx.get_resolved_package("viewer")
+    assert viewer.index == 1
+    assert viewer.qualified_package_name == "viewer-2"
+    assert Path(viewer.base) == repository / "viewer" / "2"
+    assert Path(viewer.root) == Path(viewer.base) / "sdk_python-3.11"
+    assert ctx.resolved_packages[0].index is None
+    env = ctx.get_environ(parent_environ={})
+    assert Path(env["REZ_VIEWER_BASE"]) == repository / "viewer" / "2"
+    assert Path(env["REZ_VIEWER_ROOT"]) == repository / "viewer" / "2" / "sdk_python-3.11"
+
+
+def test_default_architecture_and_system_path_switch(repository):
+    import platform
+
+    from rez.system import system
+
+    if sys.platform == "win32":
+        assert system.arch == platform.machine()
+    folder = repository / "arch" / system.arch
+    folder.mkdir(parents=True)
+    (folder / "package.py").write_text(
+        f"name = 'arch'\nversion = '{system.arch}'\n", encoding="utf-8"
+    )
+    ctx = ResolvedContext(["sdk_app", "arch"], package_paths=[str(repository)])
+    assert str(ctx.get_resolved_package("arch").version) == system.arch
+    assert ctx.append_sys_path
+    ctx.append_sys_path = False
+    env = ctx.get_environ(parent_environ={})
+    assert Path(env["PATH"].split(os.pathsep)[0]) == repository / "sdk_app" / "1.0" / "bin"
+    assert env["REZ_USED_REQUESTED_TIMESTAMP"] == "0"
+    assert env["REZ_ARCH_MAJOR_VERSION"] == system.arch
+
+
 @pytest.mark.parametrize(
     ("spec", "expected"),
     [

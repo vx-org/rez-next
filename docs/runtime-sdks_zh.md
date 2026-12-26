@@ -59,6 +59,10 @@ async function run(repo, program) {
   在 Node.js 中调用 `skippedFamilies()`，可查看跳过的包族。对指定包调用 `versions()` 可取得具体错误。
 - 包含复杂 Python 环境逻辑的包，仍可从静态声明读取名称和版本。无法完整执行的命令会阻止激活。
   Python 的 `PackageFamily.is_metadata_only` 可用于提示用户。纯注释占位文件不会产生候选项。
+- 如需运行[受信任的 Python 脚本](rez-compatibility.md#trusted-python-activation)，请在宿主进程中
+  将 `REZ_NEXT_TRUSTED_PYTHON` 设为 CPython 解释器的绝对路径。四种 SDK 共用这项设置。
+  补全和解析依赖时不会运行脚本，生成环境时才执行选中版本的动态函数。脚本使用当前用户的权限，
+  请只对可信仓库启用。子进程会拦截常见的文件写入、注册表修改和外部进程启动操作。
 - 本地开发包有时通过目录链接指向工作区。确认目标可信后，再打开 Python 的 `follow_links=True`、
   Node.js 的 `followLinks: true`、Rust 的 `with_package_links(true)` 或 C++ 的
   `SessionOptions::follow_links`。默认的离线包模式跳过这些目录链接。

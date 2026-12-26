@@ -308,6 +308,7 @@ fn rez_next_bindings(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // ── Submodule: rez.resolved_context ───────────────────────────────────────
     let resolved_context = PyModule::new(m.py(), "resolved_context")?;
     resolved_context.add_class::<PyResolvedContext>()?;
+    resolved_context.add_class::<context_bindings::PyResolvedVariant>()?;
     register_submodule(m, "resolved_context", &resolved_context)?;
 
     // ── Submodule: rez.package_search ──────────────────────────

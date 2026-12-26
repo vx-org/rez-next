@@ -79,6 +79,9 @@ fn detect_platform() -> String {
 
 fn detect_arch() -> String {
     match std::env::consts::ARCH {
+        // platform.machine() names the Windows host, not a Rust target triple.
+        "x86_64" if cfg!(windows) => "AMD64".to_string(),
+        "aarch64" if cfg!(windows) => "ARM64".to_string(),
         "aarch64" => "arm_64".to_string(),
         other => other.to_string(),
     }

@@ -101,6 +101,11 @@ use the [versioned CLI completion protocol](completion-api.md).
   the Node session. Refresh clears this list. Exact version queries surface
   the error. Legacy Python family enumeration marks
   such a declaration-only family with `is_metadata_only`.
+- For [trusted Python activation](rez-compatibility.md#trusted-python-activation),
+  set `REZ_NEXT_TRUSTED_PYTHON` in the host process to an absolute CPython
+  executable. This enables real Python for selected dynamic hooks in all four
+  SDKs. Keep it unset when opening untrusted workspaces. Suggestions and
+  dependency selection do not run package hooks.
 - Bundle sessions skip linked family and version directories by default.
   When a development repository and its link targets are trusted, opt in
   with Rust `with_package_links(true)`, Python `follow_links=True`, Node

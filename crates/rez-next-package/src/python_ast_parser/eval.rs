@@ -311,7 +311,8 @@ impl PythonAstParser {
             }
         }
         Err(RezCoreError::PackageParse(format!(
-            "Unsupported function call: {call:?}"
+            "Unsupported function call at byte {}",
+            u32::from(call.range.start())
         )))
     }
 

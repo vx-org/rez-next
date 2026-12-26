@@ -6,7 +6,9 @@
 use super::{InstallVariantOptions, PackageRepository};
 use crate::resources::{PackageFamilyResource, PackageResource, VariantResource};
 use rez_next_common::RezCoreError;
-use rez_next_package::{Package, PackageHeader, PackageInstallLayout, PackageSerializer};
+use rez_next_package::{
+    Package, PackageHeader, PackageInstallLayout, PackageSerializer, PythonAstParser,
+};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
@@ -135,7 +137,14 @@ impl FilesystemPackageRepository {
 
     fn load_entry(&self, family: &str, entry: FamilyEntry) -> Result<Package, RezCoreError> {
         let mut package = if let Some(path) = entry.definition {
-            let mut package = PackageSerializer::load_from_file(&path).map_err(|error| {
+            let mut package = if path.ends_with("package.py") {
+                fs::read_to_string(&path)
+                    .map_err(RezCoreError::from)
+                    .and_then(|source| PythonAstParser::parse_repository_package(&source))
+            } else {
+                PackageSerializer::load_from_file(&path)
+            }
+            .map_err(|error| {
                 RezCoreError::Repository(format!("Failed to load {}: {error}", path.display()))
             })?;
             self.validate_family(&package.name, family, &path)?;

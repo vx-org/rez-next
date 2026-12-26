@@ -330,15 +330,24 @@ impl RezRuntime {
             if requirement.conflict || requirement.weak || requirement.name.starts_with('.') {
                 continue;
             }
-            if repositories
-                .find_packages(&requirement.name)
+            let candidates = repositories
+                .find_candidates(&requirement.name)
                 .await
-                .map_err(RezRuntimeError::Repository)?
-                .is_empty()
-            {
+                .map_err(RezRuntimeError::Repository)?;
+            if candidates.is_empty() {
                 return Err(RezRuntimeError::MissingPackage {
                     requirement: requirement.to_string(),
                 });
+            }
+            // Preserve the repository error for declaration-only families.
+            // Mixed families must be filtered by the solver first.
+            if let Err(error) =
+                rez_next_package::deferred_commands::check_python_hooks(&candidates[0])
+                && candidates[1..].iter().all(|package| {
+                    rez_next_package::deferred_commands::check_python_hooks(package).is_err()
+                })
+            {
+                return Err(RezRuntimeError::Repository(error));
             }
         }
         let resolution = DependencyResolver::new(repositories, self.solver_config.clone())

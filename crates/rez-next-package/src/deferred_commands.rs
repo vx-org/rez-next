@@ -8,6 +8,77 @@ const DEFERRED_PREFIX: &str = "__rez_next_deferred__\t";
 
 const DIRECTORY_PREFIX: &str = "__rez_next_append_entries__\t";
 
+const PYTHON_PREFIX: &str = "__rez_next_python_hook__\t";
+
+/// Explicit host opt-in. Never infer permission from a package, a parent
+/// environment passed to a solve, or the contents of a saved context.
+pub const TRUSTED_PYTHON: &str = "REZ_NEXT_TRUSTED_PYTHON";
+
+/// A reference to a function in the package definition. The command stream
+/// contains no executable Python source, including after context serialization.
+pub struct PythonHook<'a> {
+    pub phase: &'a str,
+    fingerprint: &'a str,
+}
+
+impl<'a> PythonHook<'a> {
+    pub(crate) fn encode(phase: &str, source: &str) -> String {
+        format!("{PYTHON_PREFIX}{phase}\t{}", Self::fingerprint(source))
+    }
+
+    fn fingerprint(source: &str) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(source.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// A change to the definition invalidates both the metadata and its hooks.
+    pub fn matches(&self, source: &str) -> bool {
+        self.fingerprint == Self::fingerprint(source)
+    }
+
+    pub fn decode(commands: &'a str) -> Result<Option<Self>, RezCoreError> {
+        let Some(reference) = commands.strip_prefix(PYTHON_PREFIX) else {
+            return Ok(None);
+        };
+        if let Some((phase @ ("pre_commands" | "commands" | "post_commands"), fingerprint)) =
+            reference.split_once('\t')
+            && fingerprint.len() == 64
+            && fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Ok(Some(Self { phase, fingerprint }));
+        }
+        Err(RezCoreError::PackageParse(
+            "Invalid Python hook reference".into(),
+        ))
+    }
+}
+
+/// Full-package queries must not return a declaration as a native Rex program.
+pub fn check_python_hooks(package: &crate::Package) -> Result<(), RezCoreError> {
+    for commands in [
+        &package.pre_commands,
+        &package.commands,
+        &package.post_commands,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(hook) = PythonHook::decode(commands)?
+            && std::env::var_os(TRUSTED_PYTHON).is_none_or(|path| path.is_empty())
+        {
+            return Err(RezCoreError::Repository(format!(
+                "Unsupported Python {} in {}. For trusted repositories only, set {TRUSTED_PYTHON} to an absolute Python interpreter path",
+                hook.phase,
+                package.qualified_name()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// A path-list append that needs the selected variant's actual install root.
 /// The encoded command contains data only. No Python code is evaluated.
 #[derive(serde::Serialize, serde::Deserialize)]

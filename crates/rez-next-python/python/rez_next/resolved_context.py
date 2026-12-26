@@ -24,6 +24,33 @@ from rez_next._native.resolved_context import *  # noqa: F401,F403
 # Import native ResolvedContext class for monkey-patching
 from rez_next._native.resolved_context import ResolvedContext as _NativeResolvedContext
 
+
+def _standard_system_paths() -> list[str]:
+    """Read configured shell paths independently of the process search path."""
+    from rez_next.config import config
+
+    if config.standard_system_paths:
+        return list(config.standard_system_paths)
+    if os.name != "nt":
+        return []
+
+    import winreg
+
+    paths = []
+    for hive, location in (
+        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        (winreg.HKEY_CURRENT_USER, "Environment"),
+    ):
+        try:
+            with winreg.OpenKey(hive, location) as key:
+                value, _ = winreg.QueryValueEx(key, "Path")
+            expanded = winreg.ExpandEnvironmentStrings(value)
+        except OSError:
+            continue
+        paths.extend(entry for entry in expanded.split(os.pathsep) if entry)
+    return paths
+
+
 # ── Enums (pure Python, no native equivalent) ─────────────────────────
 
 
