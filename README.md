@@ -458,6 +458,7 @@ Measured with `pytest-benchmark` (Python layer over Rust core).
 ## Documentation
 
 - [API Stability](docs/api-stability.md) — public API contract and semver gate
+- [Configuration](docs/configuration.md) — lookup order, formats, environment overrides, extensions, and Agent CLI usage
 - [Contributing](docs/contributing.md) — development workflow and CI
 - [Python Integration](docs/python-integration.md) — Python bindings usage and module coverage
 - [Rust Integration](docs/rust-integration.md) — stable Rust/vx embedding boundary

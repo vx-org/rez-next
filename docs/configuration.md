@@ -263,10 +263,14 @@ key registry (**162 registered keys**: 144 marked `Origin::Rez`, 18 marked
   `memcached_resolve_min_compress_len`. They remain readable in config maps, but
   native cache operations do not connect to Memcached and emit a warning when
   configured.
-- **Unknown keys**: keys absent from the registry (including arbitrary plugin
-  settings under `plugins.<plugin>.<setting>`) are preserved in
-  `RezCoreConfig.extra` with a `stderr` notice rather than failing load. The
-  exported JSON Schema sets `"additionalProperties": true`.
+- **Plugin settings (`plugins`)**: `plugins` is registered in the key registry
+  (`Origin::Rez`, `dict`) and stored in `RezCoreConfig.plugins`, so nested
+  `plugins:` blocks do not enter `extra` or emit an unknown-key notice.
+- **Unknown keys**: unregistered top-level file keys are preserved in
+  `RezCoreConfig.extra` with a `stderr` notice rather than failing load.
+  Unknown `REZ_*` environment variables (absent from the key registry) are
+  ignored with a `stderr` notice. The exported JSON Schema sets
+  `"additionalProperties": true`.
 
 ## CLI Reference and Agent Usage
 
@@ -285,7 +289,8 @@ rez-next config --search-list
 rez-next config --source-list
 
 # Trace where a key's effective value came from (rez-next extension)
-rez-next config where packages_path --json
+# Note: --json must appear before `where`
+rez-next config --json where packages_path
 
 # Export the JSON Schema (draft 2020-12) (rez-next extension)
 rez-next config schema --json
@@ -295,7 +300,12 @@ rez-next config validate
 rez-next config validate --file .rez/rezconfig.yaml
 ```
 
-### `config where --json` Output
+### `config --json where` Output
+
+`--json` must be placed **before** the `where` subcommand because
+`ConfigArgs.json` is not marked `global` and `where` does not declare its own
+`--json` flag (passing `--json` after `where` fails argument parsing with exit
+code `1`).
 
 ```json
 {
@@ -341,11 +351,11 @@ exits `0`.
 ### Recommended Agent Workflow
 
 1. **Read structured output**: prefer `rez-next config --json` and
-   `rez-next config where <key> --json` over scraping plain text.
+   `rez-next config --json where <key>` over scraping plain text.
 2. **Discover valid keys and origin**: query `rez-next config schema --json` and
    check `x-origin` before emitting config keys intended for upstream Rez.
 3. **Debug unexpected values**: run `rez-next config --source-list` and
-   `rez-next config where <key> --json` to see which layer (for instance, a
+   `rez-next config --json where <key>` to see which layer (for instance, a
    project `.rez/rezconfig.*` or a `REZ_*` variable) shadowed the expected
    setting.
 4. **Verify edits**: run `rez-next config validate --file <path>` for YAML/JSON
