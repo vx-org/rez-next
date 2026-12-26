@@ -25,6 +25,12 @@ For embedding from Rust, use the standalone `rez-next-runtime` SDK. It resolves
 local repositories, selects target variants and exports an environment for
 direct child execution. See the [Rust integration guide](docs/rust-integration.md).
 
+For editors and pipeline tools, use a reusable [Rust, Python, Node.js or C++17
+session](docs/runtime-sdks.md) to complete package requests, resolve dependencies
+and export a child environment. The [language server example](examples/rez-lsp-integration/)
+implements the completion provider from `rez-lsp-server`. Build and test the
+native Node and C++ packages locally with `vx just sdk-package`.
+
 ### Linux / macOS
 
 ```bash

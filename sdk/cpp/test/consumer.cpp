@@ -1,0 +1,62 @@
+#include <rez_next/runtime.hpp>
+#include <rust/cxx.h>
+
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+template <typename T>
+rust::Slice<const T> view(const std::vector<T>& values) {
+    return rust::Slice<const T>(values);
+}
+
+void check(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+std::string value(const rez_next::Resolution& resolved, const char* key) {
+    for (const auto& entry : resolved.environment) {
+        if (entry.name == key) return std::string(entry.value);
+    }
+    throw std::runtime_error(std::string("Missing environment variable ") + key);
+}
+}  // namespace
+
+int main() try {
+    const std::vector<rust::String> repositories{"packages"};
+    const std::vector<rez_next::Variable> parent{{"SDK_INPUT", "kept"}};
+    auto session = rez_next::open_session(view(repositories), view(parent), {});
+    const auto packages = session->packages("sdk_p", 10);
+    check(session->skipped_families().empty(), "unexpected discovery error");
+    check(packages.size() == 1 && packages[0].name == "sdk_python", "family");
+    check(packages[0].has_description && packages[0].description == "Studio interpreter", "description");
+    const auto versions = session->versions("sdk_python", "3.", 10);
+    check(versions.size() == 2 && versions[0] == "3.11.0" && versions[1] == "3.9.0", "order");
+    const auto candidates = session->complete("~sdk_python-3", 1);
+    check(candidates.size() == 1 && candidates[0] == "~sdk_python-3.11.0", "completion");
+    const std::vector<rust::String> requests{"sdk_app", "sdk_python<3.10"};
+    const auto resolved = session->resolve(view(requests));
+    check(resolved.packages.size() == 2, "transitive dependency");
+    check(value(resolved, "REZ_SDK_PYTHON_VERSION") == "3.9.0", "version selection");
+    check(value(resolved, "SDK_INPUT") == "kept", "parent");
+    check(std::filesystem::equivalent(std::filesystem::u8path(value(resolved, "SDK_ROOT")),
+                                      "packages/sdk_app/1.0"), "materialized root");
+    bool failed = false;
+    try {
+        const std::vector<rust::String> missing{"sdk_missing"};
+        session->resolve(view(missing));
+    } catch (const rust::Error& error) {
+        failed = std::string(error.what()).find("sdk_missing") != std::string::npos;
+    }
+    check(failed, "missing package error");
+    session->refresh();
+    check(session->complete("sdk_", 10).size() == 2, "refresh");
+    std::cout << "C++ SDK consumer passed\n";
+    return 0;
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+}

@@ -54,6 +54,8 @@ pkg = rez.get_latest_package("python")
   - `rust-integration.md` → Stable Rust/vx embedding API and environment policy
   - `rez-compatibility.md` → Exact upstream Rez baseline, supported contracts, and known gaps
   - `completion-api.md` → Versioned IDE queries and dynamic shell completion
+  - `runtime-sdks.md` → Shared editor sessions, Python, Node.js, C++17 and LSP contracts
+  - `runtime-sdks_zh.md` → Chinese SDK integration guide
   - `PRE_COMMIT_SETUP.md` → Code quality hooks
 
 ### Reference
@@ -179,7 +181,7 @@ for p in iter_packages("maya"):
 ### Dependency Resolution
 ```python
 from rez_next.resolved_context import ResolvedContext
-ctx = ResolvedContext.resolve_packages(["python-3.9", "maya-2024"])
+ctx = ResolvedContext(["python-3.9", "maya-2024"])
 ```
 
 ### Context Diff (rez.diff)
