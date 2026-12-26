@@ -2,9 +2,10 @@
 
 use crate::filter::SearchFilter;
 use crate::result::{SearchResult, SearchResultSet};
-use rez_next_common::config::RezCoreConfig;
+use rez_next_common::{RezCoreConfig, RezCoreError, RezCoreResult};
 use rez_next_repository::package_repository::FilesystemPackageRepository;
 use rez_next_repository::package_repository::bridge::AsyncRepositoryAdapter;
+use rez_next_repository::package_repository::spec::resolve_filesystem_paths;
 use rez_next_repository::simple_repository::RepositoryManager;
 use std::path::PathBuf;
 
@@ -63,25 +64,41 @@ impl PackageSearcher {
         Self { options }
     }
 
-    /// Run the search and return aggregated results
+    /// Run the search and return aggregated results.
+    ///
+    /// Invalid or unsupported `type@location` entries are logged to stderr and
+    /// produce an empty [`SearchResultSet`]. Prefer [`Self::try_search`] when
+    /// callers need explicit error propagation.
     pub fn search(&self) -> SearchResultSet {
-        let rt = match tokio::runtime::Runtime::new() {
-            Ok(rt) => rt,
-            Err(_) => return SearchResultSet::new(),
-        };
+        match self.try_search() {
+            Ok(results) => results,
+            Err(err) => {
+                eprintln!("rez-next search error: {err}");
+                SearchResultSet::new()
+            }
+        }
+    }
+
+    /// Run the search and return aggregated results, surfacing invalid or
+    /// unsupported `type@location` repository specs as errors.
+    pub fn try_search(&self) -> RezCoreResult<SearchResultSet> {
+        let rt = tokio::runtime::Runtime::new()
+            .map_err(|err| RezCoreError::Repository(err.to_string()))?;
         rt.block_on(self.search_async())
     }
 
-    async fn search_async(&self) -> SearchResultSet {
-        let config = RezCoreConfig::load();
+    fn resolve_paths(&self) -> RezCoreResult<Vec<PathBuf>> {
+        match self.options.paths.as_ref() {
+            Some(paths) => resolve_filesystem_paths(paths.iter().map(|p| p.to_string_lossy())),
+            None => {
+                let config = RezCoreConfig::load();
+                resolve_filesystem_paths(&config.packages_path)
+            }
+        }
+    }
 
-        let pkg_paths: Vec<PathBuf> = self.options.paths.clone().unwrap_or_else(|| {
-            config
-                .packages_path
-                .iter()
-                .map(|p| PathBuf::from(expand_home(p)))
-                .collect()
-        });
+    async fn search_async(&self) -> RezCoreResult<SearchResultSet> {
+        let pkg_paths = self.resolve_paths()?;
 
         let mut result_set = SearchResultSet::new();
         result_set.repos_searched = pkg_paths.len();
@@ -162,24 +179,15 @@ impl PackageSearcher {
 
                 // Respect limit
                 if self.options.filter.limit > 0 && result_set.len() >= self.options.filter.limit {
-                    return result_set;
+                    return Ok(result_set);
                 }
             }
         }
 
         // Sort by family name for deterministic output
         result_set.results.sort_by(|a, b| a.name.cmp(&b.name));
-        result_set
+        Ok(result_set)
     }
-}
-
-fn expand_home(p: &str) -> String {
-    if (p.starts_with("~/") || p == "~")
-        && let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"))
-    {
-        return p.replacen("~", &home, 1);
-    }
-    p.to_string()
 }
 
 // ─── Unit tests ──────────────────────────────────────────────────────────────
@@ -353,5 +361,56 @@ mod tests {
         assert!(filter.matches_name("python"));
         assert!(filter.matches_name("Python"));
         assert!(filter.matches_name("PYTHON"));
+    }
+
+    #[test]
+    fn test_try_search_filesystem_spec_finds_package() {
+        use std::fs;
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let pkg_dir = dir.path().join("demo").join("1.0.0");
+        fs::create_dir_all(&pkg_dir).unwrap();
+        fs::write(
+            pkg_dir.join("package.py"),
+            "name = 'demo'\nversion = '1.0.0'\n",
+        )
+        .unwrap();
+
+        let mut opts = SearchOptions::new("demo");
+        opts.paths = Some(vec![PathBuf::from(format!(
+            "filesystem@{}",
+            dir.path().to_string_lossy()
+        ))]);
+        let searcher = PackageSearcher::new(opts);
+        let results = searcher.try_search().unwrap();
+
+        assert_eq!(results.total_scanned, 1);
+        assert_eq!(results.results.len(), 1);
+        assert_eq!(results.results[0].name, "demo");
+        assert_eq!(
+            results.results[0].repo_path,
+            dir.path().to_string_lossy().as_ref()
+        );
+    }
+
+    #[test]
+    fn test_try_search_rejects_unknown_repo_type() {
+        let mut opts = SearchOptions::new("demo");
+        opts.paths = Some(vec![PathBuf::from("server@host/path")]);
+        let err = PackageSearcher::new(opts).try_search().unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("server"), "unexpected error: {msg}");
+        assert!(msg.contains("server@host/path"), "unexpected error: {msg}");
+    }
+
+    #[test]
+    fn test_try_search_rejects_unsupported_repo_type() {
+        let mut opts = SearchOptions::new("demo");
+        opts.paths = Some(vec![PathBuf::from("memory@local")]);
+        let err = PackageSearcher::new(opts).try_search().unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("memory"), "unexpected error: {msg}");
+        assert!(msg.contains("memory@local"), "unexpected error: {msg}");
     }
 }

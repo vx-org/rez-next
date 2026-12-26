@@ -183,6 +183,66 @@ class TestSearchModule:
     def test_top_level_search_package_names_callable(self):
         assert callable(rez.search_package_names)
 
+    def test_search_filesystem_prefix_finds_package(self, tmp_path):
+        import rez_next.search as search
+
+        pkg_dir = tmp_path / "demo" / "1.0.0"
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "package.py").write_text("name = 'demo'\nversion = '1.0.0'\n")
+
+        spec = f"filesystem@{tmp_path}"
+        assert search.search_package_names(pattern="demo", paths=[spec]) == ["demo"]
+        results = search.search_packages(pattern="demo", paths=[spec])
+        assert [r.name for r in results] == ["demo"]
+        assert results[0].repo_path == str(tmp_path)
+        latest = search.search_latest_packages(pattern="demo", paths=[spec])
+        assert [r.name for r in latest] == ["demo"]
+        assert latest[0].latest == "1.0.0"
+
+    @pytest.mark.parametrize(
+        "bad_spec,expected",
+        [
+            ("server@host/path", "server"),
+            ("memory@local", "memory"),
+        ],
+    )
+    def test_search_rejects_unknown_and_unsupported_repo_types(
+        self, monkeypatch, bad_spec, expected
+    ):
+        import rez_next.search as search
+
+        with pytest.raises(ValueError, match=expected):
+            search.PackageSearcher(pattern="demo", paths=[bad_spec]).search()
+        with pytest.raises(ValueError, match=expected):
+            search.search_packages(pattern="demo", paths=[bad_spec])
+        with pytest.raises(ValueError, match=expected):
+            search.search_package_names(pattern="demo", paths=[bad_spec])
+        with pytest.raises(ValueError, match=expected):
+            search.search_latest_packages(pattern="demo", paths=[bad_spec])
+
+        monkeypatch.setenv("REZ_PACKAGES_PATH", bad_spec)
+        with pytest.raises(ValueError, match=expected):
+            search.search_packages(pattern="demo")
+
+    @pytest.mark.parametrize("dir_name", ["memory@local", "filesystem@pkgs"])
+    def test_search_strips_filesystem_prefix_only_once(self, tmp_path, monkeypatch, dir_name):
+        import rez_next.search as search
+
+        pkg_dir = tmp_path / dir_name / "demo" / "1.0.0"
+        pkg_dir.mkdir(parents=True)
+        (pkg_dir / "package.py").write_text("name = 'demo'\nversion = '1.0.0'\n")
+
+        monkeypatch.chdir(tmp_path)
+        spec = f"filesystem@{dir_name}"
+        results = search.search_packages(pattern="demo", paths=[spec])
+        assert [r.name for r in results] == ["demo"]
+        assert results[0].repo_path == dir_name
+
+        monkeypatch.setenv("REZ_PACKAGES_PATH", spec)
+        from_config = search.search_packages(pattern="demo")
+        assert [r.name for r in from_config] == ["demo"]
+        assert from_config[0].repo_path == dir_name
+
 
 # ── Exceptions ────────────────────────────────────────────────────────────────
 
