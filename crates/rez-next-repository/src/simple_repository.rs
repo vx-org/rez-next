@@ -6,7 +6,7 @@ use crate::package_repository::filesystem::FilesystemPackageRepository;
 use crate::package_repository::spec::resolve_filesystem_paths;
 use async_trait::async_trait;
 use rez_next_common::RezCoreError;
-use rez_next_package::{Package, PackageSerializer};
+use rez_next_package::{Package, PackageHeader, PackageSerializer};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,6 +17,16 @@ use tokio::fs;
 pub trait PackageRepository {
     /// Find packages by name
     async fn find_packages(&self, name: &str) -> Result<Vec<Arc<Package>>, RezCoreError>;
+
+    /// Metadata for discovery, which does not require executable activation hooks.
+    async fn find_headers(&self, name: &str) -> Result<Vec<PackageHeader>, RezCoreError> {
+        Ok(self
+            .find_packages(name)
+            .await?
+            .iter()
+            .map(|p| PackageHeader::from(p.as_ref()))
+            .collect())
+    }
 
     /// Get a specific package version
     async fn get_package(
@@ -243,15 +253,24 @@ impl RepositoryManager {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
+        Ok(Self::from_filesystem_paths(resolve_filesystem_paths(
+            entries,
+        )?))
+    }
+
+    /// Construct from already resolved paths without interpreting a literal
+    /// `@` in the location as a second repository type specification.
+    pub fn from_filesystem_paths(paths: impl IntoIterator<Item = impl AsRef<Path>>) -> Self {
         let mut manager = Self::new();
-        for (index, path) in resolve_filesystem_paths(entries)?.into_iter().enumerate() {
+        for (index, path) in paths.into_iter().enumerate() {
+            let path = path.as_ref();
             if path.exists() {
                 let repository =
                     FilesystemPackageRepository::with_name(path, format!("repo_{index}"));
                 manager.add_repository(Box::new(AsyncRepositoryAdapter::new(repository)));
             }
         }
-        Ok(manager)
+        manager
     }
 
     /// Add a repository
@@ -277,6 +296,16 @@ impl RepositoryManager {
         });
 
         Ok(all_packages)
+    }
+
+    /// Return read-only metadata in the same order as strict package lookup.
+    pub async fn find_headers(&self, name: &str) -> Result<Vec<PackageHeader>, RezCoreError> {
+        let mut headers = Vec::new();
+        for repository in &self.repositories {
+            headers.extend(repository.find_headers(name).await?);
+        }
+        headers.sort_by(|a, b| b.version.cmp(&a.version));
+        Ok(headers)
     }
 
     /// Get a specific package version
