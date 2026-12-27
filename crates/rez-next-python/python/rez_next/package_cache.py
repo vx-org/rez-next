@@ -192,6 +192,28 @@ class PackageCache(InMemoryCache):
         if self._native:
             self._native.read_only = bool(value)
 
+    def add_hook(self, callback):
+        """Register a callback for native cache operation events.
+
+        The callback receives a dictionary with a stable event schema. Hook
+        failures are ignored by the native cache so telemetry cannot change
+        cache behavior. The return value is an integer hook id.
+        """
+        if not self._native:
+            raise RuntimeError("package cache hooks require a file-based cache")
+        return self._native.add_hook(callback)
+
+    def remove_hook(self, hook_id):
+        """Remove a callback by the id returned from :meth:`add_hook`."""
+        if not self._native:
+            return False
+        return self._native.remove_hook(hook_id)
+
+    def clear_hooks(self):
+        """Remove all callbacks registered on this cache."""
+        if self._native:
+            self._native.clear_hooks()
+
     def add_variant(self, handle, source_root, force=False):
         """Add a variant's payload to the cache.
 

@@ -57,6 +57,17 @@ provides = ["python_runtime"]
 Python 和 Node.js 保留 JSON 值类型。C++17 将每个 metadata 值作为 UTF-8
 JSON 字符串返回，以保持 ABI 简单且可向后扩展。
 
+## 可扩展的 package cache 事件
+
+Rust package 核心提供可序列化的 `CacheEvent` 协议，供 payload cache 集成使用。
+事件区分 `lookup`、`add`、`remove` 和 `clean`，并在适用时携带 variant handle、
+状态、路径、强制标志和清理统计。Python 文件型 `PackageCache` 通过
+`add_hook(callback)` 暴露这份协议，回调收到的字典字段保持稳定。回调异常会与
+cache 结果隔离。
+
+当前 Node.js 和 C++ runtime session 不直接管理 payload cache。未来增加这类操作时，
+可以继续使用相同的 Rust 事件结构和 JSON 边界，保持现有 ABI 的可扩展性。
+
 ## 试用本地包库
 
 以下示例假设 `~/packages/python/3.11.0/package.py` 存在。把包名替换成你的实际依赖即可。

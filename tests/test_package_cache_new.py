@@ -1,9 +1,7 @@
 """Tests for new package_cache features (Cycle #337)."""
 
-import sys
 import os
 import tempfile
-import shutil
 
 import pytest
 
@@ -73,23 +71,23 @@ def test_windows_case_insensitivity():
     from rez_next.package_cache import PackageCache, VariantHandle
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        cache = PackageCache(tmpdir)
+        PackageCache(tmpdir)
 
         # Create handle with uppercase name
-        handle = VariantHandle("Python", "3.9.0", None)
+        VariantHandle("Python", "3.9.0", None)
 
         # Add variant - should not fail
         # (This mainly tests that the path handling doesn't crash)
         import rez_next
         if hasattr(rez_next, 'get_current_platform'):
-            platform = rez_next.get_current_platform()
+            rez_next.get_current_platform()
             # Test passes if we get here without exception
             assert True
 
 
 def test_read_only_cache_does_not_create_or_remove_payloads():
     """Shared cache readers must not mutate cache contents."""
-    from rez_next.package_cache import PackageCache, VariantHandle, VARIANT_SKIPPED
+    from rez_next.package_cache import VARIANT_SKIPPED, PackageCache, VariantHandle
 
     with tempfile.TemporaryDirectory() as cache_dir, tempfile.TemporaryDirectory() as source_dir:
         source = os.path.join(source_dir, "payload.txt")
@@ -104,6 +102,47 @@ def test_read_only_cache_does_not_create_or_remove_payloads():
         assert status == VARIANT_SKIPPED
         assert not os.path.exists(cached_path)
         assert os.listdir(cache_dir) == []
+
+
+def test_package_cache_hooks_receive_events_and_can_be_removed():
+    """Native package-cache hooks expose a stable, observational event shape."""
+    from rez_next.package_cache import VARIANT_CREATED, PackageCache, VariantHandle
+
+    events = []
+
+    with tempfile.TemporaryDirectory() as cache_dir, tempfile.TemporaryDirectory() as source_dir:
+        with open(os.path.join(source_dir, "payload.txt"), "w", encoding="utf-8") as stream:
+            stream.write("payload")
+
+        cache = PackageCache(cache_dir)
+        hook_id = cache.add_hook(events.append)
+        handle = VariantHandle("python", "3.12", None)
+
+        cache.get_cached_root(handle)
+        status, _ = cache.add_variant(handle, source_dir, force=True)
+        assert status == VARIANT_CREATED
+        cache.remove_variant(handle)
+        cache.clean()
+
+        assert {event["operation"] for event in events} >= {
+            "lookup", "add", "remove", "clean"
+        }
+        add_event = next(event for event in events if event["operation"] == "add")
+        assert add_event["status_name"] == "created"
+        assert add_event["handle"]["name"] == "python"
+        assert add_event["force"] is True
+        event_count = len(events)
+
+        def failing_hook(_event):
+            raise RuntimeError("observer failure")
+
+        failing_hook_id = cache.add_hook(failing_hook)
+        cache.get_cached_root(handle)
+        assert cache.remove_hook(failing_hook_id) is True
+
+        assert cache.remove_hook(hook_id) is True
+        cache.get_cached_root(handle)
+        assert len(events) == event_count + 1
 
 
 if __name__ == "__main__":

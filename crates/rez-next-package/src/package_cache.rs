@@ -29,6 +29,8 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -45,7 +47,8 @@ const HASH_PREFIX_LEN: usize = 4;
 ///
 /// Mirrors the original rez `PackageCache` status constants while adding
 /// Rust-friendly error handling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CacheStatus {
     /// Variant not found in cache
     NotFound,
@@ -70,6 +73,114 @@ pub enum CacheStatus {
 
     /// Variant was skipped (e.g., cache size limit)
     Skipped,
+}
+
+/// The cache operation that produced a [`CacheEvent`].
+///
+/// This is intentionally small and stable so adapters can expose the same
+/// event stream to Python, Node, C++, and other host languages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheOperation {
+    /// A variant lookup was performed.
+    Lookup,
+    /// A variant add was attempted or completed.
+    Add,
+    /// A variant removal was attempted or completed.
+    Remove,
+    /// A cache cleanup completed.
+    Clean,
+}
+
+impl CacheOperation {
+    /// Return the stable wire name for this operation.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Lookup => "lookup",
+            Self::Add => "add",
+            Self::Remove => "remove",
+            Self::Clean => "clean",
+        }
+    }
+}
+
+/// An observation emitted by a package payload cache operation.
+///
+/// Hooks are observers. They are called after an operation has a usable
+/// result, and their return value cannot change the cache result. The shape is
+/// serializable so language bindings can preserve one event contract.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CacheEvent {
+    /// Operation that produced this event.
+    pub operation: CacheOperation,
+    /// Variant involved in the operation, when applicable.
+    pub handle: Option<VariantHandle>,
+    /// Variant status, when the operation has one.
+    pub status: Option<CacheStatus>,
+    /// Cache payload path, when one was determined.
+    pub path: Option<PathBuf>,
+    /// Original source payload path for an add operation.
+    pub source_root: Option<PathBuf>,
+    /// Whether an add operation was forced.
+    pub force: bool,
+    /// Number of entries deleted by a clean operation.
+    pub entries_deleted: u64,
+    /// Number of bytes deleted by a clean operation.
+    pub bytes_deleted: u64,
+}
+
+/// An extensibility point for cache telemetry and integration adapters.
+///
+/// Implementations should be quick and non-blocking where possible. Hooks are
+/// best-effort observers, and panics in a hook must be avoided because hooks
+/// run on the caller's cache operation path.
+pub trait PackageCacheHook: Send + Sync {
+    /// Observe one completed cache operation.
+    fn on_event(&self, event: &CacheEvent);
+}
+
+#[derive(Default)]
+struct HookRegistry {
+    next_id: u64,
+    hooks: Vec<(u64, Arc<dyn PackageCacheHook>)>,
+}
+
+impl HookRegistry {
+    fn add(&mut self, hook: Arc<dyn PackageCacheHook>) -> u64 {
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        let id = self.next_id;
+        self.hooks.push((id, hook));
+        id
+    }
+
+    fn remove(&mut self, id: u64) -> bool {
+        let before = self.hooks.len();
+        self.hooks.retain(|(hook_id, _)| *hook_id != id);
+        before != self.hooks.len()
+    }
+
+    fn clear(&mut self) {
+        self.hooks.clear();
+    }
+
+    fn len(&self) -> usize {
+        self.hooks.len()
+    }
+
+    fn emit(&self, event: &CacheEvent) {
+        // Clone the Arcs before invoking user code. This keeps hook registry
+        // mutation independent from a callback and avoids holding a lock while
+        // an adapter is running.
+        let hooks: Vec<_> = self
+            .hooks
+            .iter()
+            .map(|(_, hook)| Arc::clone(hook))
+            .collect();
+        for hook in hooks {
+            hook.on_event(event);
+        }
+    }
 }
 
 impl CacheStatus {
@@ -227,6 +338,12 @@ pub struct PackageCache {
 
     /// Whether this cache may mutate the filesystem.
     read_only: bool,
+
+    /// Best-effort operation observers.
+    hooks: Mutex<HookRegistry>,
+
+    /// Lock-free fast path for the common case with no observers.
+    hook_count: AtomicUsize,
 }
 
 /// Configuration for package cache behavior.
@@ -280,6 +397,8 @@ impl PackageCache {
             root,
             config: CacheConfig::default(),
             read_only: false,
+            hooks: Mutex::new(HookRegistry::default()),
+            hook_count: AtomicUsize::new(0),
         })
     }
 
@@ -294,6 +413,8 @@ impl PackageCache {
             root,
             config: CacheConfig::default(),
             read_only: true,
+            hooks: Mutex::new(HookRegistry::default()),
+            hook_count: AtomicUsize::new(0),
         })
     }
 
@@ -342,6 +463,43 @@ impl PackageCache {
         &self.config
     }
 
+    /// Register a cache event observer and return its registration id.
+    ///
+    /// The observer receives lookup, add, remove, and clean events. It cannot
+    /// alter the cache result. Registering the same observer more than once is
+    /// allowed and produces independent registrations.
+    pub fn add_hook(&self, hook: Arc<dyn PackageCacheHook>) -> u64 {
+        let mut registry = self.hooks.lock().expect("package cache hook lock poisoned");
+        let id = registry.add(hook);
+        self.hook_count.store(registry.len(), Ordering::Release);
+        id
+    }
+
+    /// Remove a previously registered observer.
+    #[must_use]
+    pub fn remove_hook(&self, hook_id: u64) -> bool {
+        let mut registry = self.hooks.lock().expect("package cache hook lock poisoned");
+        let removed = registry.remove(hook_id);
+        self.hook_count.store(registry.len(), Ordering::Release);
+        removed
+    }
+
+    /// Remove all registered observers.
+    pub fn clear_hooks(&self) {
+        let mut registry = self.hooks.lock().expect("package cache hook lock poisoned");
+        registry.clear();
+        self.hook_count.store(0, Ordering::Release);
+    }
+
+    fn emit_event(&self, event: CacheEvent) {
+        if self.hook_count.load(Ordering::Acquire) == 0 {
+            return;
+        }
+        if let Ok(registry) = self.hooks.lock() {
+            registry.emit(&event);
+        }
+    }
+
     // ── Internal path helpers ───────────────────────────────────────────────
 
     /// Get the hash path for a variant: `<root>/<name>/<version>/<hash_prefix>`
@@ -383,57 +541,84 @@ impl PackageCache {
     /// `(CacheStatus, Option<PathBuf>)` - status and path if found.
     pub fn get_cached_root(&self, handle: &VariantHandle) -> (CacheStatus, Option<PathBuf>) {
         let hash_path = self.hash_path(handle);
+        let result = if !hash_path.is_dir() {
+            (CacheStatus::NotFound, None)
+        } else {
+            // Look for matching variant in hash directory.
+            let entries = match fs::read_dir(&hash_path) {
+                Ok(entries) => entries,
+                Err(_) => {
+                    self.emit_event(CacheEvent {
+                        operation: CacheOperation::Lookup,
+                        handle: Some(handle.clone()),
+                        status: Some(CacheStatus::NotFound),
+                        path: None,
+                        source_root: None,
+                        force: false,
+                        entries_deleted: 0,
+                        bytes_deleted: 0,
+                    });
+                    return (CacheStatus::NotFound, None);
+                }
+            };
 
-        if !hash_path.is_dir() {
-            return (CacheStatus::NotFound, None);
-        }
+            let mut result = (CacheStatus::NotFound, None);
+            for entry in entries.flatten() {
+                let path = entry.path();
 
-        // Look for matching variant in hash directory
-        let entries = match fs::read_dir(&hash_path) {
-            Ok(entries) => entries,
-            Err(_) => return (CacheStatus::NotFound, None),
-        };
+                // Check for .json metadata file.
+                if path.extension().and_then(|s| s.to_str()) != Some("json") {
+                    continue;
+                }
 
-        for entry in entries.flatten() {
-            let path = entry.path();
-
-            // Check for .json metadata file
-            if path.extension().and_then(|s| s.to_str()) == Some("json") {
                 let json_path = path.clone();
                 let payload_path = path.with_extension(""); // Remove .json
 
-                // Read and validate the metadata
+                // Read and validate the metadata.
                 let metadata = match Self::read_metadata(&json_path) {
                     Ok(m) => m,
                     Err(_) => continue, // Skip corrupted entries
                 };
 
-                if metadata.handle.hashable_repr() == handle.hashable_repr() {
-                    // Check for .copying file (still copying)
-                    let copying_flag = json_path.with_file_name(format!(
-                        ".copying-{}",
-                        payload_path.file_name().unwrap().to_string_lossy()
-                    ));
+                if metadata.handle.hashable_repr() != handle.hashable_repr() {
+                    continue;
+                }
 
-                    if copying_flag.is_file() {
-                        // Check if stalled
-                        if Self::is_file_stalled(&copying_flag) {
-                            return (CacheStatus::CopyStalled, Some(payload_path));
-                        }
-                        return (CacheStatus::Copying, Some(payload_path));
+                // Check for .copying file (still copying).
+                let copying_flag = json_path.with_file_name(format!(
+                    ".copying-{}",
+                    payload_path.file_name().unwrap().to_string_lossy()
+                ));
+
+                result = if copying_flag.is_file() {
+                    if Self::is_file_stalled(&copying_flag) {
+                        (CacheStatus::CopyStalled, Some(payload_path))
+                    } else {
+                        (CacheStatus::Copying, Some(payload_path))
                     }
-
+                } else {
                     // Shared readers must not mutate cache metadata.
                     if !self.read_only {
                         let _ = Self::update_access_time(&json_path);
                     }
-
-                    return (CacheStatus::Found, Some(payload_path));
-                }
+                    (CacheStatus::Found, Some(payload_path))
+                };
+                break;
             }
-        }
+            result
+        };
 
-        (CacheStatus::NotFound, None)
+        self.emit_event(CacheEvent {
+            operation: CacheOperation::Lookup,
+            handle: Some(handle.clone()),
+            status: Some(result.0),
+            path: result.1.clone(),
+            source_root: None,
+            force: false,
+            entries_deleted: 0,
+            bytes_deleted: 0,
+        });
+        result
     }
 
     /// Add a variant's payload to the cache.
@@ -456,7 +641,18 @@ impl PackageCache {
         force: bool,
     ) -> Result<(CacheStatus, PathBuf), PackageCacheError> {
         if self.read_only {
-            return Ok((CacheStatus::Skipped, self.hash_path(handle)));
+            let path = self.hash_path(handle);
+            self.emit_event(CacheEvent {
+                operation: CacheOperation::Add,
+                handle: Some(handle.clone()),
+                status: Some(CacheStatus::Skipped),
+                path: Some(path.clone()),
+                source_root: Some(source_root.to_path_buf()),
+                force,
+                entries_deleted: 0,
+                bytes_deleted: 0,
+            });
+            return Ok((CacheStatus::Skipped, path));
         }
 
         if !source_root.is_dir() {
@@ -470,12 +666,32 @@ impl PackageCache {
         match status {
             CacheStatus::Found | CacheStatus::CopyStalled => {
                 if let Some(path) = cached_path {
+                    self.emit_event(CacheEvent {
+                        operation: CacheOperation::Add,
+                        handle: Some(handle.clone()),
+                        status: Some(status),
+                        path: Some(path.clone()),
+                        source_root: Some(source_root.to_path_buf()),
+                        force,
+                        entries_deleted: 0,
+                        bytes_deleted: 0,
+                    });
                     return Ok((status, path));
                 }
             }
             CacheStatus::Copying => {
                 // Wait for copy or return immediately
                 if let Some(path) = cached_path {
+                    self.emit_event(CacheEvent {
+                        operation: CacheOperation::Add,
+                        handle: Some(handle.clone()),
+                        status: Some(status),
+                        path: Some(path.clone()),
+                        source_root: Some(source_root.to_path_buf()),
+                        force,
+                        entries_deleted: 0,
+                        bytes_deleted: 0,
+                    });
                     return Ok((status, path));
                 }
             }
@@ -486,7 +702,18 @@ impl PackageCache {
         if !force {
             let source_size = Self::directory_size(source_root)?;
             if !self.check_disk_space(source_size)? {
-                return Ok((CacheStatus::Skipped, self.hash_path(handle)));
+                let path = self.hash_path(handle);
+                self.emit_event(CacheEvent {
+                    operation: CacheOperation::Add,
+                    handle: Some(handle.clone()),
+                    status: Some(CacheStatus::Skipped),
+                    path: Some(path.clone()),
+                    source_root: Some(source_root.to_path_buf()),
+                    force,
+                    entries_deleted: 0,
+                    bytes_deleted: 0,
+                });
+                return Ok((CacheStatus::Skipped, path));
             }
         }
 
@@ -527,6 +754,17 @@ impl PackageCache {
         // Remove copying flag
         let _ = fs::remove_file(copying_flag);
 
+        self.emit_event(CacheEvent {
+            operation: CacheOperation::Add,
+            handle: Some(handle.clone()),
+            status: Some(CacheStatus::Created),
+            path: Some(payload_path.clone()),
+            source_root: Some(source_root.to_path_buf()),
+            force,
+            entries_deleted: 0,
+            bytes_deleted: 0,
+        });
+
         Ok((CacheStatus::Created, payload_path))
     }
 
@@ -536,12 +774,23 @@ impl PackageCache {
     /// happens during `clean()`.
     pub fn remove_variant(&self, handle: &VariantHandle) -> (CacheStatus, Option<PathBuf>) {
         if self.read_only {
-            return (CacheStatus::Skipped, self.get_cached_root(handle).1);
+            let path = self.get_cached_root(handle).1;
+            self.emit_event(CacheEvent {
+                operation: CacheOperation::Remove,
+                handle: Some(handle.clone()),
+                status: Some(CacheStatus::Skipped),
+                path: path.clone(),
+                source_root: None,
+                force: false,
+                entries_deleted: 0,
+                bytes_deleted: 0,
+            });
+            return (CacheStatus::Skipped, path);
         }
 
         let (status, cached_path) = self.get_cached_root(handle);
 
-        match status {
+        let result = match status {
             CacheStatus::NotFound => (CacheStatus::NotFound, None),
             CacheStatus::Copying | CacheStatus::CopyStalled => {
                 // Don't remove actively copying variants
@@ -572,7 +821,19 @@ impl PackageCache {
                 (CacheStatus::Removed, cached_path)
             }
             _ => (status, cached_path),
-        }
+        };
+
+        self.emit_event(CacheEvent {
+            operation: CacheOperation::Remove,
+            handle: Some(handle.clone()),
+            status: Some(result.0),
+            path: result.1.clone(),
+            source_root: None,
+            force: false,
+            entries_deleted: 0,
+            bytes_deleted: 0,
+        });
+        result
     }
 
     /// List all cached variants.
@@ -646,7 +907,18 @@ impl PackageCache {
     /// * `time_limit_secs` - Optional time limit for cleaning operation
     pub fn clean(&self, time_limit_secs: Option<u64>) -> CleanStats {
         if self.read_only {
-            return CleanStats::default();
+            let stats = CleanStats::default();
+            self.emit_event(CacheEvent {
+                operation: CacheOperation::Clean,
+                handle: None,
+                status: Some(CacheStatus::Skipped),
+                path: None,
+                source_root: None,
+                force: false,
+                entries_deleted: 0,
+                bytes_deleted: 0,
+            });
+            return stats;
         }
 
         let start = SystemTime::now();
@@ -660,8 +932,13 @@ impl PackageCache {
                     break;
                 }
                 let path = entry.path();
+                let bytes = if path.is_dir() {
+                    Self::directory_size(&path).unwrap_or(0)
+                } else {
+                    0
+                };
                 if path.is_dir() && fs::remove_dir_all(&path).is_ok() {
-                    stats.deleted_bytes += Self::directory_size(&path).unwrap_or(0);
+                    stats.deleted_bytes += bytes;
                     stats.entries_deleted += 1;
                 }
             }
@@ -695,6 +972,17 @@ impl PackageCache {
                 }
             }
         }
+
+        self.emit_event(CacheEvent {
+            operation: CacheOperation::Clean,
+            handle: None,
+            status: None,
+            path: None,
+            source_root: None,
+            force: false,
+            entries_deleted: stats.entries_deleted,
+            bytes_deleted: stats.deleted_bytes,
+        });
 
         stats
     }
@@ -835,7 +1123,7 @@ impl PackageCache {
     /// Check if there's enough disk space.
     fn check_disk_space(&self, needed: u64) -> Result<bool, PackageCacheError> {
         let available = fs2::available_space(&self.root)?;
-        Ok(available - needed > self.config.min_free_space_bytes)
+        Ok(available.saturating_sub(needed) > self.config.min_free_space_bytes)
     }
 
     /// Check if the cache disk is near full.
@@ -868,7 +1156,9 @@ impl PackageCache {
         let variant_size = Self::directory_size(variant_root).unwrap_or(0);
 
         // Check: available - variant_size > min_free_space
-        available > variant_size + self.config.min_free_space_bytes
+        variant_size
+            .checked_add(self.config.min_free_space_bytes)
+            .is_some_and(|required| available > required)
     }
 
     /// Remove empty parent directories.
@@ -1042,6 +1332,23 @@ mod tests {
     }
 
     #[test]
+    fn test_clean_reports_bytes_removed_from_pending_deletion() {
+        let tmp = TempDir::new().unwrap();
+        let cache = PackageCache::new(tmp.path()).unwrap();
+        let payload = tmp.path().join("payload");
+        fs::create_dir_all(&payload).unwrap();
+        fs::write(payload.join("file.txt"), b"hello").unwrap();
+
+        let handle = make_handle("mypkg", Some("1.0.0"));
+        cache.add_variant(&handle, &payload, true).unwrap();
+        cache.remove_variant(&handle);
+
+        let stats = cache.clean(None);
+        assert_eq!(stats.entries_deleted, 1);
+        assert!(stats.deleted_bytes >= 5);
+    }
+
+    #[test]
     fn test_list_cached() {
         let tmp = TempDir::new().unwrap();
         let cache = PackageCache::new(tmp.path()).unwrap();
@@ -1076,6 +1383,53 @@ mod tests {
         let stats = CleanStats::default();
         assert_eq!(stats.entries_deleted, 0);
         assert_eq!(stats.deleted_bytes, 0);
+    }
+
+    #[test]
+    fn test_cache_hooks_receive_stable_events_and_can_be_removed() {
+        struct RecordingHook(Arc<Mutex<Vec<CacheEvent>>>);
+
+        impl PackageCacheHook for RecordingHook {
+            fn on_event(&self, event: &CacheEvent) {
+                self.0.lock().unwrap().push(event.clone());
+            }
+        }
+
+        let tmp = TempDir::new().unwrap();
+        let payload = tmp.path().join("payload");
+        fs::create_dir_all(&payload).unwrap();
+        fs::write(payload.join("file.txt"), b"hello").unwrap();
+        let events_store = Arc::new(Mutex::new(Vec::new()));
+        let cache = PackageCache::new(tmp.path()).unwrap();
+        let hook_id = cache.add_hook(Arc::new(RecordingHook(Arc::clone(&events_store))));
+        let handle = make_handle("mypkg", Some("1.0.0"));
+
+        cache.get_cached_root(&handle);
+        cache.add_variant(&handle, &payload, true).unwrap();
+        cache.remove_variant(&handle);
+        cache.clean(None);
+
+        let events = events_store.lock().unwrap();
+        let operations: Vec<_> = events.iter().map(|event| event.operation).collect();
+        assert!(operations.contains(&CacheOperation::Lookup));
+        assert!(operations.contains(&CacheOperation::Add));
+        assert!(operations.contains(&CacheOperation::Remove));
+        assert!(operations.contains(&CacheOperation::Clean));
+        let add = events
+            .iter()
+            .find(|event| event.operation == CacheOperation::Add)
+            .unwrap();
+        assert_eq!(add.status, Some(CacheStatus::Created));
+        assert_eq!(add.handle.as_ref().unwrap().name, "mypkg");
+        assert!(add.force);
+        let wire = serde_json::to_value(add).unwrap();
+        assert_eq!(wire["operation"], "add");
+        assert_eq!(wire["status"], "created");
+        drop(events);
+
+        assert!(cache.remove_hook(hook_id));
+        cache.get_cached_root(&handle);
+        assert_eq!(events_store.lock().unwrap().len(), operations.len());
     }
 
     #[test]
