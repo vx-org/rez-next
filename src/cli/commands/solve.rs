@@ -124,7 +124,7 @@ fn parse_requirements(requirement_strs: &[String]) -> RezCoreResult<Vec<Requirem
 async fn add_default_repositories(repo_manager: &mut RepositoryManager) -> RezCoreResult<()> {
     let config = RezCoreConfig::load();
     *repo_manager =
-        RepositoryManager::from_package_paths(config.packages_path.iter().map(|path| {
+        RepositoryManager::from_package_paths(config.package_search_paths().iter().map(|path| {
             if (path.starts_with("~/") || path == "~")
                 && let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME"))
             {

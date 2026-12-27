@@ -175,7 +175,11 @@ impl PyVersionRange {
 
     /// Check if a version is contained in this range
     fn contains(&self, version: &PyVersion) -> bool {
-        self.0.contains(&version.0)
+        self.0.contains_rez(&version.0)
+    }
+
+    fn __contains__(&self, version: &PyVersion) -> bool {
+        self.contains(version)
     }
 
     /// Check if this range is "any" (no restrictions)

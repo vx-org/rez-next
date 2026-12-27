@@ -34,6 +34,7 @@ base64 = "0.23"
 toml = "1.0"
 tracing.workspace = true
 sha1 = "0.11"
+sha2 = "0.11"
 fs2 = "0.4"
 uuid = { version = "1.7", features = ["v4", "serde"] }
 dunce = "1.0"

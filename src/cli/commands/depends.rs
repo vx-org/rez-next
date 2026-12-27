@@ -142,13 +142,7 @@ pub async fn execute_depends(args: DependsArgs) -> Result<(), RezCoreError> {
             .collect()
     } else {
         let config = RezCoreConfig::load();
-        let mut paths = config.packages_path.clone();
-        // Also include local packages path
-        let local = config.local_packages_path.clone();
-        if !paths.contains(&local) {
-            paths.push(local);
-        }
-        paths
+        config.package_search_paths()
     };
 
     if args.verbose {

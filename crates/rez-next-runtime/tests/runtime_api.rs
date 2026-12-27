@@ -37,6 +37,103 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 #[test]
+fn test_optional_requires_are_non_fatal_and_constrain_existing_packages() {
+    let temporary = tempfile::tempdir().unwrap();
+    write_package(
+        temporary.path(),
+        "application",
+        "1.0",
+        "optional_requires = ['plugin-2']",
+    );
+    write_package(temporary.path(), "plugin", "1", "");
+    write_package(temporary.path(), "plugin", "2", "");
+
+    let resolved = runtime()
+        .block_on(
+            RezRuntime::new([temporary.path()])
+                .unwrap()
+                .resolve(["application", "plugin-2"]),
+        )
+        .unwrap();
+    assert!(resolved.context().resolved_packages.iter().any(
+        |package| package.name == "plugin" && package.version.as_ref().unwrap().as_str() == "2"
+    ));
+
+    let missing = tempfile::tempdir().unwrap();
+    write_package(
+        missing.path(),
+        "application",
+        "1.0",
+        "optional_requires = ['plugin-2']",
+    );
+    assert!(
+        runtime()
+            .block_on(
+                RezRuntime::new([missing.path()])
+                    .unwrap()
+                    .resolve(["application"])
+            )
+            .is_ok()
+    );
+}
+
+#[test]
+fn test_provides_resolves_a_virtual_family_to_the_real_package_payload() {
+    let temporary = tempfile::tempdir().unwrap();
+    let provider_root = write_package(
+        temporary.path(),
+        "provider",
+        "1.0",
+        "provides = ['virtual_tool']\ntools = ['provider_tool']",
+    );
+    let resolved = runtime()
+        .block_on(
+            RezRuntime::new([temporary.path()])
+                .unwrap()
+                .resolve(["virtual_tool"]),
+        )
+        .unwrap();
+
+    assert_eq!(resolved.context().resolved_packages.len(), 1);
+    assert_eq!(resolved.context().resolved_packages[0].name, "provider");
+    assert_eq!(
+        resolved.environment().get("PROVIDER_ROOT"),
+        Some(&provider_root.to_string_lossy().into_owned())
+    );
+}
+
+#[test]
+fn test_multiple_repository_paths_keep_priority_and_discover_secondary_families() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    write_package(first.path(), "priority", "1.0", "");
+    write_package(second.path(), "secondary", "1.0", "");
+
+    let resolved = runtime()
+        .block_on(
+            RezRuntime::new([first.path(), second.path()])
+                .unwrap()
+                .resolve(["priority", "secondary"]),
+        )
+        .unwrap();
+    assert_eq!(resolved.context().resolved_packages.len(), 2);
+    assert!(
+        resolved
+            .context()
+            .resolved_packages
+            .iter()
+            .any(|package| package.name == "priority")
+    );
+    assert!(
+        resolved
+            .context()
+            .resolved_packages
+            .iter()
+            .any(|package| package.name == "secondary")
+    );
+}
+
+#[test]
 fn test_resolve_uses_materialized_roots_and_records_context_environment() {
     let temporary = tempfile::tempdir().unwrap();
     let repository = temporary.path().join("arbitrary-cache").join("unpacked");

@@ -24,6 +24,33 @@ from rez_next._native.resolved_context import *  # noqa: F401,F403
 # Import native ResolvedContext class for monkey-patching
 from rez_next._native.resolved_context import ResolvedContext as _NativeResolvedContext
 
+
+def _standard_system_paths() -> list[str]:
+    """Read configured shell paths independently of the process search path."""
+    from rez_next.config import config
+
+    if config.standard_system_paths:
+        return list(config.standard_system_paths)
+    if os.name != "nt":
+        return []
+
+    import winreg
+
+    paths = []
+    for hive, location in (
+        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        (winreg.HKEY_CURRENT_USER, "Environment"),
+    ):
+        try:
+            with winreg.OpenKey(hive, location) as key:
+                value, _ = winreg.QueryValueEx(key, "Path")
+            expanded = winreg.ExpandEnvironmentStrings(value)
+        except OSError:
+            continue
+        paths.extend(entry for entry in expanded.split(os.pathsep) if entry)
+    return paths
+
+
 # ── Enums (pure Python, no native equivalent) ─────────────────────────
 
 
@@ -253,23 +280,58 @@ def _context_which(self, cmd, parent_environ=None, fallback=False):
 
     Rez API: ``context.which(cmd, parent_environ=None, fallback=False)``
     """
-    if parent_environ is None:
-        try:
-            parent_environ = self.get_environ()
-        except Exception:
-            parent_environ = os.environ
-
-    path = parent_environ.get("PATH", os.environ.get("PATH", ""))
-    for dir_path in path.split(os.pathsep):
-        if not dir_path:
-            continue
-        full_path = os.path.join(dir_path, cmd)
-        if os.path.isfile(full_path) and os.access(full_path, os.X_OK):
-            return full_path
-
-    if fallback:
+    env = self.get_environ(parent_environ=parent_environ)
+    path = env.get("PATH", "")
+    result = shutil.which(cmd, path=path)
+    if result is None and fallback:
         return shutil.which(cmd)
-    return None
+    return result
+
+
+def _context_get_patched_request(
+    self, package_requests=None, package_subtractions=None, strict=False, rank=0
+):
+    """Create a new request for an edited context without mutating either input.
+
+    A normal, weak or conflicting request replaces the same kind of request
+    for that family. Strict mode starts with the entire current resolve.
+    """
+    from rez_next._native import PackageRequirement
+
+    removed = set(package_subtractions or ())
+    edits = []
+    for raw in package_requests or ():
+        text = str(raw)
+        if text.startswith("^"):
+            removed.add(text[1:])
+        else:
+            edits.append(PackageRequirement(text))
+
+    if strict:
+        original = [PackageRequirement(p.qualified_name) for p in self.resolved_packages]
+    else:
+        original = self.requested_packages()
+    result = [req for req in original if req.name not in removed]
+    positions = {(req.name, req.weak, req.conflict): i for i, req in enumerate(result)}
+    for req in edits:
+        position = positions.pop((req.name, req.weak, req.conflict), None)
+        if position is None:
+            result.append(req)
+        else:
+            result[position] = req
+
+    if not strict and rank > 1:
+        # Rez uses a trailing underscore as the exclusive upper bound for a
+        # version prefix. Incrementing the last number has different semantics.
+        overridden = {req.name for req in edits if not req.conflict and not req.weak}
+        for package in self.resolved_packages:
+            if package.name in overridden or package.version is None:
+                continue
+            tokens = str(package.version).split(".")
+            if len(tokens) >= rank:
+                prefix = ".".join(tokens[: rank - 1])
+                result.append(f"~{package.name}<{prefix}_")
+    return result
 
 
 def _context_get_dependency_graph(self, as_dot=False):
@@ -534,6 +596,7 @@ def _apply_patches():
         "copy": _context_copy,
         "validate": _context_validate,
         "which": _context_which,
+        "get_patched_request": _context_get_patched_request,
         "get_dependency_graph": _context_get_dependency_graph,
         "graph": _context_graph,
         "has_graph": property(_context_has_graph),

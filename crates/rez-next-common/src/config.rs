@@ -46,8 +46,14 @@ pub struct RezCoreConfig {
     /// Local packages path
     pub local_packages_path: String,
 
+    /// Ordered local package repositories. Empty preserves the singular path.
+    pub local_packages_paths: Vec<String>,
+
     /// Release packages path
     pub release_packages_path: String,
+
+    /// Ordered release package repositories. Empty preserves the singular path.
+    pub release_packages_paths: Vec<String>,
 
     /// Weak package requests appended to every resolve unless disabled.
     pub implicit_packages: Vec<String>,
@@ -171,6 +177,60 @@ impl RezCoreConfig {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Return the configured local repositories in priority order.
+    #[must_use]
+    pub fn local_package_paths(&self) -> Vec<String> {
+        if self.local_packages_paths.is_empty() {
+            vec![self.local_packages_path.clone()]
+        } else {
+            self.local_packages_paths.clone()
+        }
+    }
+
+    /// Return the configured release repositories in priority order.
+    #[must_use]
+    pub fn release_package_paths(&self) -> Vec<String> {
+        if self.release_packages_paths.is_empty() {
+            vec![self.release_packages_path.clone()]
+        } else {
+            self.release_packages_paths.clone()
+        }
+    }
+
+    /// Return all configured repositories in search order without duplicates.
+    #[must_use]
+    pub fn package_search_paths(&self) -> Vec<String> {
+        let mut paths = self.packages_path.clone();
+        for path in self
+            .local_packages_paths
+            .iter()
+            .chain(self.release_packages_paths.iter())
+        {
+            if !paths.contains(path) {
+                paths.push(path.clone());
+            }
+        }
+        paths
+    }
+
+    /// Return the first local repository used for a release destination.
+    #[must_use]
+    pub fn primary_local_package_path(&self) -> String {
+        self.local_package_paths()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| self.local_packages_path.clone())
+    }
+
+    /// Return the first release repository used for a release destination.
+    #[must_use]
+    pub fn primary_release_package_path(&self) -> String {
+        self.release_package_paths()
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| self.release_packages_path.clone())
+    }
 }
 
 impl Default for RezCoreConfig {
@@ -189,7 +249,9 @@ impl Default for RezCoreConfig {
                 "~/.rez/packages/ext".to_string(),
             ],
             local_packages_path: "~/packages".to_string(),
+            local_packages_paths: Vec::new(),
             release_packages_path: "~/.rez/packages/int".to_string(),
+            release_packages_paths: Vec::new(),
             implicit_packages: system.implicit_packages().into_iter().collect(),
             default_shell: if cfg!(windows) { "cmd" } else { "bash" }.to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -442,7 +504,13 @@ impl RezCoreConfig {
                 key.strip_prefix("REZ_")
                     .map(|suffix| (suffix.to_ascii_lowercase(), value))
             })
-            .filter(|(suffix, _)| !suffix.is_empty())
+            .filter(|(suffix, _)| {
+                !suffix.is_empty()
+                    && !matches!(
+                        suffix.as_str(),
+                        "next_trusted_python" | "disable_home_config"
+                    )
+            })
             .collect();
 
         for (suffix, raw) in &vars {
@@ -610,7 +678,13 @@ impl RezCoreConfig {
                 key.strip_prefix("REZ_")
                     .map(|suffix| (suffix.to_ascii_lowercase(), value))
             })
-            .filter(|(suffix, _)| !suffix.is_empty())
+            .filter(|(suffix, _)| {
+                !suffix.is_empty()
+                    && !matches!(
+                        suffix.as_str(),
+                        "next_trusted_python" | "disable_home_config"
+                    )
+            })
             .collect();
 
         // Match Rez's presence check, not a truthiness check: even an empty
@@ -666,7 +740,9 @@ impl RezCoreConfig {
             "thread_count" => assign(&mut self.thread_count, &value),
             "packages_path" => assign_path_list(&mut self.packages_path, &value),
             "local_packages_path" => assign(&mut self.local_packages_path, &value),
+            "local_packages_paths" => assign_path_list(&mut self.local_packages_paths, &value),
             "release_packages_path" => assign(&mut self.release_packages_path, &value),
+            "release_packages_paths" => assign_path_list(&mut self.release_packages_paths, &value),
             "default_shell" => assign(&mut self.default_shell, &value),
             "version" => assign(&mut self.version, &value),
             "plugin_path" => assign_path_list(&mut self.plugin_path, &value),
@@ -1610,6 +1686,50 @@ mod tests {
         assert!(!cfg.local_packages_path.is_empty());
         assert!(!cfg.release_packages_path.is_empty());
         assert!(!cfg.version.is_empty());
+    }
+
+    #[test]
+    fn test_multiple_local_and_release_paths_extend_search_order() {
+        let config = RezCoreConfig {
+            local_packages_paths: vec![
+                "~/studio/local".to_string(),
+                "~/studio/local-secondary".to_string(),
+            ],
+            release_packages_paths: vec![
+                "~/studio/release".to_string(),
+                "~/studio/local-secondary".to_string(),
+            ],
+            ..Default::default()
+        };
+
+        assert_eq!(
+            config.local_package_paths(),
+            vec!["~/studio/local", "~/studio/local-secondary"]
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            config.release_package_paths(),
+            vec!["~/studio/release", "~/studio/local-secondary"]
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            config.package_search_paths(),
+            vec![
+                "~/packages",
+                "~/.rez/packages/int",
+                "~/.rez/packages/ext",
+                "~/studio/local",
+                "~/studio/local-secondary",
+                "~/studio/release",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>()
+        );
     }
 
     #[test]

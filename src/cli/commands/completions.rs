@@ -1,6 +1,5 @@
 //! Stable package queries and dynamic shell completion support.
 
-use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +8,7 @@ use clap_complete::CompletionCandidate;
 use clap_complete::env::Shells;
 use rez_next_common::{RezCoreConfig, error::RezCoreResult};
 use rez_next_repository::simple_repository::RepositoryManager;
+use rez_next_runtime::{CompletionIndex, PackageCompletion};
 use serde::Serialize;
 
 use crate::cli::RezCli;
@@ -34,6 +34,8 @@ pub enum CompletionsCommand {
     Packages(PackageCompletionArgs),
     /// Query versions for one package family.
     Versions(VersionCompletionArgs),
+    /// Complete a dependency request, preserving operators such as ~ and !.
+    Requests(PackageCompletionArgs),
     /// Generate a dynamic shell registration script.
     Shell(ShellCompletionArgs),
 }
@@ -41,9 +43,12 @@ pub enum CompletionsCommand {
 /// Package-family completion query.
 #[derive(Args, Clone)]
 pub struct PackageCompletionArgs {
-    /// Package-name prefix.
+    /// Package name or request prefix.
     #[arg(long, default_value = "")]
     pub prefix: String,
+    /// Maximum number of matching families or requests.
+    #[arg(long)]
+    pub limit: Option<usize>,
     /// Emit the versioned JSON response contract.
     #[arg(long)]
     pub json: bool,
@@ -64,6 +69,9 @@ pub struct VersionCompletionArgs {
     /// Version prefix.
     #[arg(long, default_value = "")]
     pub prefix: String,
+    /// Maximum number of matching versions.
+    #[arg(long)]
+    pub limit: Option<usize>,
     /// Emit the versioned JSON response contract.
     #[arg(long)]
     pub json: bool,
@@ -101,13 +109,6 @@ impl CompletionShell {
 }
 
 #[derive(Debug, Serialize)]
-struct PackageCompletion {
-    name: String,
-    versions: Vec<String>,
-    description: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
 struct PackageCompletionResponse {
     schema_version: u32,
     kind: &'static str,
@@ -131,14 +132,21 @@ pub fn complete_from_env() {
         .complete();
 }
 
+fn report_skipped(index: &CompletionIndex) {
+    for name in index.skipped_families() {
+        eprintln!("Skipping unreadable family {name:?}. Query its versions for details.");
+    }
+}
+
 /// Execute a stable completion operation.
 pub fn execute(args: CompletionsArgs) -> RezCoreResult<()> {
     match args.command {
         CompletionsCommand::Shell(args) => generate_shell_registration(args.shell),
         CompletionsCommand::Packages(args) => {
-            let runtime = tokio::runtime::Runtime::new()?;
-            let packages =
-                runtime.block_on(query_packages(&args.repository, args.prefix.as_str()))?;
+            let index = completion_index(&args.repository)?;
+            let packages = executor()?
+                .block_on(index.packages(&args.prefix, args.limit.unwrap_or(usize::MAX)))?;
+            report_skipped(&index);
             if args.json {
                 println!(
                     "{}",
@@ -155,12 +163,33 @@ pub fn execute(args: CompletionsArgs) -> RezCoreResult<()> {
             }
             Ok(())
         }
+        CompletionsCommand::Requests(args) => {
+            let index = completion_index(&args.repository)?;
+            let requests = executor()?
+                .block_on(index.requests(&args.prefix, args.limit.unwrap_or(usize::MAX)))?;
+            report_skipped(&index);
+            if args.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "schema_version": COMPLETION_SCHEMA_VERSION,
+                        "kind": "requests",
+                        "requests": requests,
+                    }))?
+                );
+            } else {
+                for request in requests {
+                    println!("{request}");
+                }
+            }
+            Ok(())
+        }
         CompletionsCommand::Versions(args) => {
-            let runtime = tokio::runtime::Runtime::new()?;
-            let versions = runtime.block_on(query_versions(
-                &args.repository,
-                args.package.as_str(),
-                args.prefix.as_str(),
+            let index = completion_index(&args.repository)?;
+            let versions = executor()?.block_on(index.versions(
+                &args.package,
+                &args.prefix,
+                args.limit.unwrap_or(usize::MAX),
             ))?;
             if args.json {
                 println!(
@@ -187,11 +216,11 @@ pub fn package_request_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(prefix) = current.to_str() else {
         return Vec::new();
     };
-    let Ok(runtime) = tokio::runtime::Runtime::new() else {
+    let (Ok(runtime), Ok(index)) = (executor(), completion_index(&[])) else {
         return Vec::new();
     };
     runtime
-        .block_on(query_request_candidates(prefix))
+        .block_on(index.requests(prefix, usize::MAX))
         .unwrap_or_default()
         .into_iter()
         .map(CompletionCandidate::new)
@@ -231,79 +260,13 @@ fn current_binary_name() -> String {
         .to_string()
 }
 
-async fn query_packages(
-    repositories: &[PathBuf],
-    prefix: &str,
-) -> RezCoreResult<Vec<PackageCompletion>> {
-    let manager = repository_manager(repositories)?;
-    let names = manager.list_packages().await?;
-    let mut completions = Vec::new();
-    for name in names.into_iter().filter(|name| name.starts_with(prefix)) {
-        let packages = manager.find_packages(&name).await?;
-        let description = packages
-            .iter()
-            .find_map(|package| package.description.clone());
-        let versions = package_versions(packages.iter().map(|package| package.as_ref()), "");
-        completions.push(PackageCompletion {
-            name,
-            versions,
-            description,
-        });
-    }
-    Ok(completions)
+fn executor() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
 }
 
-async fn query_versions(
-    repositories: &[PathBuf],
-    package: &str,
-    prefix: &str,
-) -> RezCoreResult<Vec<String>> {
-    let manager = repository_manager(repositories)?;
-    let packages = manager.find_packages(package).await?;
-    Ok(package_versions(
-        packages.iter().map(|package| package.as_ref()),
-        prefix,
-    ))
-}
-
-async fn query_request_candidates(prefix: &str) -> RezCoreResult<Vec<String>> {
-    let manager = repository_manager(&[])?;
-    let names = manager.list_packages().await?;
-    let mut candidates = Vec::new();
-    for name in names {
-        if name.starts_with(prefix) {
-            candidates.push(name.clone());
-        }
-        let version_prefix = format!("{name}-");
-        if prefix.starts_with(&version_prefix) {
-            let packages = manager.find_packages(&name).await?;
-            for version in package_versions(packages.iter().map(|package| package.as_ref()), "") {
-                let request = format!("{name}-{version}");
-                if request.starts_with(prefix) {
-                    candidates.push(request);
-                }
-            }
-        }
-    }
-    candidates.sort();
-    candidates.dedup();
-    Ok(candidates)
-}
-
-fn package_versions<'a>(
-    packages: impl Iterator<Item = &'a rez_next_package::Package>,
-    prefix: &str,
-) -> Vec<String> {
-    let mut seen = HashSet::new();
-    packages
-        .filter_map(|package| package.version.as_ref())
-        .map(|version| version.as_str().to_string())
-        .filter(|version| version.starts_with(prefix))
-        .filter(|version| seen.insert(version.clone()))
-        .collect()
-}
-
-fn repository_manager(repositories: &[PathBuf]) -> RezCoreResult<RepositoryManager> {
+fn completion_index(repositories: &[PathBuf]) -> RezCoreResult<CompletionIndex> {
     let paths = if repositories.is_empty() {
         RezCoreConfig::load()
             .packages_path
@@ -321,5 +284,5 @@ fn repository_manager(repositories: &[PathBuf]) -> RezCoreResult<RepositoryManag
             .collect()
     };
 
-    RepositoryManager::from_package_paths(paths)
+    RepositoryManager::from_package_paths(paths).map(CompletionIndex::new)
 }

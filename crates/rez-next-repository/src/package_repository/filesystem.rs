@@ -6,8 +6,10 @@
 use super::{InstallVariantOptions, PackageRepository};
 use crate::resources::{PackageFamilyResource, PackageResource, VariantResource};
 use rez_next_common::RezCoreError;
-use rez_next_package::{Package, PackageInstallLayout};
-use std::collections::HashMap;
+use rez_next_package::{
+    Package, PackageHeader, PackageInstallLayout, PackageSerializer, PythonAstParser,
+};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -18,7 +20,16 @@ use std::time::{Duration, SystemTime};
 /// Filesystem repository type name
 pub const FILESYSTEM_REPO_TYPE: &str = "filesystem";
 
+const DEFINITIONS: [&str; 4] = ["package.py", "package.yaml", "package.yml", "package.json"];
+
 // ── FilesystemPackageRepository ──────────────────────────────────────────────
+
+/// A directory-only entry exists only for legacy repositories. Strict bundles
+/// always require a descriptor and keep its declared version.
+struct FamilyEntry {
+    definition: Option<PathBuf>,
+    version: Option<String>,
+}
 
 /// Filesystem-based package repository
 ///
@@ -38,6 +49,10 @@ pub struct FilesystemPackageRepository {
     description: Option<String>,
     /// Whether the repository has been initialized
     initialized: bool,
+    /// Bundles require a descriptor. Legacy repository callers also accept
+    /// empty version directories and use the directory version.
+    require_definitions: bool,
+    follow_package_links: bool,
 }
 
 impl FilesystemPackageRepository {
@@ -57,6 +72,8 @@ impl FilesystemPackageRepository {
             read_only: false,
             description: None,
             initialized: false,
+            require_definitions: false,
+            follow_package_links: true,
         }
     }
 
@@ -65,6 +82,182 @@ impl FilesystemPackageRepository {
         let mut repo = Self::new(path);
         repo.name = name;
         repo
+    }
+
+    /// Only return packages declared in canonical package definitions.
+    /// This is the strict mode for activating installed bundles. It keeps the
+    /// declared version and never follows a payload into nested directories.
+    #[must_use]
+    pub fn with_required_definitions(mut self) -> Self {
+        self.require_definitions = true;
+        self.follow_package_links = false;
+        self
+    }
+
+    /// Follow linked family and version directories. This is enabled for
+    /// traditional repositories and disabled by default for strict bundles.
+    #[must_use]
+    pub fn with_package_links(mut self, enabled: bool) -> Self {
+        self.follow_package_links = enabled;
+        self
+    }
+
+    fn preferred_definition(directory: &Path) -> Result<Option<PathBuf>, RezCoreError> {
+        for filename in DEFINITIONS {
+            let path = directory.join(filename);
+            match fs::metadata(&path) {
+                Ok(metadata) if metadata.is_file() => return Ok(Some(path)),
+                Ok(_) => continue,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                Err(error) => {
+                    return Err(RezCoreError::Repository(format!(
+                        "Failed to inspect {}: {error}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn validate_family(
+        &self,
+        declared: &str,
+        family: &str,
+        path: &Path,
+    ) -> Result<(), RezCoreError> {
+        if self.require_definitions && declared != family {
+            return Err(RezCoreError::Repository(format!(
+                "Expected family {family:?} in {}, found {declared:?}",
+                path.display()
+            )));
+        }
+        Ok(())
+    }
+
+    fn load_entry(&self, family: &str, entry: FamilyEntry) -> Result<Package, RezCoreError> {
+        let mut package = if let Some(path) = entry.definition {
+            let mut package = if path.ends_with("package.py") {
+                fs::read_to_string(&path)
+                    .map_err(RezCoreError::from)
+                    .and_then(|source| PythonAstParser::parse_repository_package(&source))
+            } else {
+                PackageSerializer::load_from_file(&path)
+            }
+            .map_err(|error| {
+                RezCoreError::Repository(format!("Failed to load {}: {error}", path.display()))
+            })?;
+            self.validate_family(&package.name, family, &path)?;
+            package.filepath = Some(path.to_string_lossy().into_owned());
+            package
+        } else {
+            Package::new(family.to_owned())
+        };
+        if let Some(version) = entry.version
+            && !self.require_definitions
+        {
+            package.version = rez_next_version::Version::parse(&version).ok();
+        }
+        Ok(package)
+    }
+
+    /// Recover declarative metadata when a Python activation hook is outside
+    /// the native Rex subset. Never expose this fallback to strict resolution.
+    pub(super) fn package_headers(&self, family: &str) -> Result<Vec<PackageHeader>, RezCoreError> {
+        let mut headers = Vec::new();
+        for entry in self.family_entries(family)? {
+            let Some(path) = entry
+                .definition
+                .as_ref()
+                .filter(|p| p.ends_with("package.py"))
+            else {
+                headers.push(PackageHeader::from(&self.load_entry(family, entry)?));
+                continue;
+            };
+            let source = fs::read_to_string(path)?;
+            let Some(mut header) = PackageHeader::from_python(&source)? else {
+                continue;
+            };
+            self.validate_family(&header.name, family, path)?;
+            if let Some(version) = entry.version
+                && !self.require_definitions
+            {
+                header.version = rez_next_version::Version::parse(&version).ok();
+            }
+            headers.push(header);
+        }
+        Ok(headers)
+    }
+
+    fn family_entries(&self, family: &str) -> Result<Vec<FamilyEntry>, RezCoreError> {
+        let directory = self.family_path(family)?;
+        if !self.follow_package_links && directory.is_symlink() {
+            return Ok(Vec::new());
+        }
+        let read_error = |error| {
+            RezCoreError::Repository(format!(
+                "Failed to read family directory '{}': {error}",
+                directory.display()
+            ))
+        };
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                    && (!self.require_definitions || self.location.is_dir()) =>
+            {
+                return Ok(Vec::new());
+            }
+            Err(error) => return Err(read_error(error)),
+        };
+
+        // Discover versions, aliases and ignore markers in one pass. Avoid
+        // four missing descriptor probes per family and one stat per version.
+        let mut versions = Vec::new();
+        let mut ignored = HashSet::new();
+        for entry in entries {
+            let entry = entry.map_err(read_error)?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if let Some(version) = name.strip_prefix(".ignore") {
+                if entry.path().is_file() {
+                    ignored.insert(version.to_owned());
+                }
+            } else if DEFINITIONS.contains(&name.as_str()) && entry.path().is_file() {
+                // The family itself is an installation. Its children are
+                // payload, even when a child happens to contain a definition.
+                if let Some(path) = Self::preferred_definition(&directory)? {
+                    return Ok(vec![FamilyEntry {
+                        definition: Some(path),
+                        version: None,
+                    }]);
+                }
+            } else if !name.starts_with(['.', '_']) {
+                let kind = entry.file_type().map_err(read_error)?;
+                if kind.is_dir()
+                    || (self.follow_package_links && kind.is_symlink() && entry.path().is_dir())
+                {
+                    versions.push(name);
+                }
+            }
+        }
+
+        let mut entries = Vec::with_capacity(versions.len());
+        for version in versions {
+            if ignored.contains(&version) {
+                continue;
+            }
+            let definition = Self::preferred_definition(&directory.join(&version))?;
+            if self.require_definitions && definition.is_none() {
+                continue;
+            }
+            entries.push(FamilyEntry {
+                definition,
+                version: Some(version),
+            });
+        }
+        Ok(entries)
     }
 
     /// Set priority
@@ -104,7 +297,7 @@ impl FilesystemPackageRepository {
         let mut components = Path::new(value).components();
         let is_single_normal = matches!(components.next(), Some(std::path::Component::Normal(_)))
             && components.next().is_none();
-        if value.is_empty() || !is_single_normal {
+        if value.is_empty() || !is_single_normal || value.contains(['/', '\\', '\0']) {
             return Err(RezCoreError::Repository(format!(
                 "Invalid {label} path component: {value:?}"
             )));
@@ -161,7 +354,7 @@ impl PackageRepository for FilesystemPackageRepository {
         name: &str,
     ) -> Result<Option<PackageFamilyResource>, RezCoreError> {
         // Check if directory <location>/<name> exists
-        let family_path = self.location.join(name);
+        let family_path = self.family_path(name)?;
 
         if !family_path.is_dir() {
             return Ok(None);
@@ -227,102 +420,18 @@ impl PackageRepository for FilesystemPackageRepository {
         &self,
         package_family: &PackageFamilyResource,
     ) -> Result<Vec<PackageResource>, RezCoreError> {
-        let mut packages = Vec::new();
-
-        // The family directory is <location>/<family_name>
-        let family_path = self.location.join(&package_family.name);
-
-        if !family_path.is_dir() {
-            return Ok(packages);
-        }
-
-        // Read the family directory to find version directories
-        let entries = fs::read_dir(&family_path).map_err(|e| {
-            RezCoreError::Repository(format!(
-                "Failed to read family directory '{}': {}",
-                family_path.display(),
-                e
-            ))
-        })?;
-
-        for entry in entries {
-            let entry = entry.map_err(|e| {
-                RezCoreError::Repository(format!("Failed to read directory entry: {}", e))
-            })?;
-
-            let path = entry.path();
-
-            // Only include directories (versions are directories)
-            if path.is_dir() {
-                let version_str = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("")
-                    .to_string();
-
-                // Skip hidden directories and special directories
-                if version_str.starts_with('.') || version_str.starts_with('_') {
-                    continue;
-                }
-
-                // Rez hides a version when a sibling `.ignore{version}` marker exists.
-                if family_path.join(format!(".ignore{version_str}")).is_file() {
-                    continue;
-                }
-
-                // Try to parse version string
-                let version = rez_next_version::Version::parse(&version_str).ok();
-
-                // Load the full package definition when the version directory carries
-                // one, so dependency metadata (`requires`, `build_requires`,
-                // `private_build_requires`, `tools`) is populated; upstream rez
-                // resolves all of those from this file. A version directory with no
-                // definition is still a valid, dependency-free package.
-                //
-                // A definition that exists but cannot be loaded is an error, not an
-                // empty package: callers rely on `find_packages` failing closed so a
-                // broken definition is never silently reported as "no packages".
-                let mut pkg = match ["package.py", "package.yaml", "package.yml", "package.json"]
-                    .iter()
-                    .map(|name| path.join(name))
-                    .find(|candidate| candidate.is_file())
-                {
-                    Some(definition_path) => {
-                        let mut loaded =
-                            rez_next_package::serialization::PackageSerializer::load_from_file(
-                                &definition_path,
-                            )
-                            .map_err(|e| {
-                                RezCoreError::Repository(format!(
-                                    "Failed to load {}: {}",
-                                    definition_path.display(),
-                                    e
-                                ))
-                            })?;
-                        // The serializer stores the path on the container, not on
-                        // the package. Callers reach the package root through
-                        // `Package::root()`, which derives it from `filepath`, so
-                        // variant materialisation and payload paths depend on this
-                        // being set here.
-                        loaded.filepath = Some(definition_path.to_string_lossy().to_string());
-                        loaded
-                    }
-                    None => rez_next_package::Package::new(package_family.name.clone()),
-                };
-                pkg.version = version;
-
-                // Create PackageResource
-                let resource = PackageResource::new(
-                    pkg,
-                    FILESYSTEM_REPO_TYPE.to_string(),
-                    self.location.to_string_lossy().to_string(),
-                );
-
-                packages.push(resource);
-            }
-        }
-
-        Ok(packages)
+        let name = &package_family.name;
+        self.family_entries(name)?
+            .into_iter()
+            .map(|entry| {
+                let package = self.load_entry(name, entry)?;
+                Ok(PackageResource::new(
+                    package,
+                    FILESYSTEM_REPO_TYPE.to_owned(),
+                    self.location.to_string_lossy().into_owned(),
+                ))
+            })
+            .collect()
     }
 
     fn iter_variants(
@@ -961,9 +1070,10 @@ fn copy_directory_contents(
 
 fn preserve_timestamps(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
     let metadata = fs::metadata(source)?;
-    let accessed = filetime::FileTime::from_last_access_time(&metadata);
-    let modified = filetime::FileTime::from_last_modification_time(&metadata);
-    filetime::set_file_times(destination, accessed, modified)
+    let times = fs::FileTimes::new()
+        .set_accessed(metadata.accessed()?)
+        .set_modified(metadata.modified()?);
+    fs::set_times(destination, times)
 }
 
 fn copy_symlink(source: &Path, destination: &Path) -> Result<(), std::io::Error> {
@@ -1678,9 +1788,14 @@ mod tests {
         )
         .unwrap();
         fs::write(source_package.join("bin/tool"), "tool").unwrap();
-        let timestamp = filetime::FileTime::from_unix_time(1_234_567_890, 123);
-        filetime::set_file_mtime(source_package.join("package.py"), timestamp).unwrap();
-        filetime::set_file_mtime(source_package.join("bin/tool"), timestamp).unwrap();
+        let timestamp = std::time::UNIX_EPOCH + Duration::from_secs(1_234_567_890);
+        for file in ["package.py", "bin/tool"] {
+            fs::set_times(
+                source_package.join(file),
+                fs::FileTimes::new().set_modified(timestamp),
+            )
+            .unwrap();
+        }
 
         let variant = VariantResource::new(
             "tool".to_string(),
@@ -1704,19 +1819,14 @@ mod tests {
             .unwrap();
 
         let target_package = destination.path().join("tool/1.0.0");
-        assert_eq!(
-            filetime::FileTime::from_last_modification_time(
-                &fs::metadata(target_package.join("package.py")).unwrap()
-            )
-            .seconds(),
-            timestamp.seconds()
-        );
-        assert_eq!(
-            filetime::FileTime::from_last_modification_time(
-                &fs::metadata(target_package.join("bin/tool")).unwrap()
-            )
-            .seconds(),
-            timestamp.seconds()
-        );
+        for file in ["package.py", "bin/tool"] {
+            assert_eq!(
+                fs::metadata(target_package.join(file))
+                    .unwrap()
+                    .modified()
+                    .unwrap(),
+                timestamp
+            );
+        }
     }
 }

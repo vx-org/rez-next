@@ -38,10 +38,7 @@ pub async fn execute(args: &GuiArgs) -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("Generating rez status report...");
 
     let mut all_packages: Vec<PkgInfo> = Vec::new();
-    let mut all_paths = resolve_filesystem_paths(config.packages_path.clone())?;
-    all_paths.extend(resolve_filesystem_paths([config
-        .local_packages_path
-        .clone()])?);
+    let all_paths = resolve_filesystem_paths(config.package_search_paths())?;
 
     for repo_path in &all_paths {
         let path = std::path::Path::new(repo_path);
@@ -147,9 +144,8 @@ fn generate_html_report(config: &RezCoreConfig, packages: &[PkgInfo]) -> String 
         .collect();
 
     let repo_list: String = {
-        let mut paths = config.packages_path.clone();
-        paths.push(config.local_packages_path.clone());
-        paths
+        config
+            .package_search_paths()
             .iter()
             .map(|p| format!("<li><code>{}</code></li>", html_escape(p)))
             .collect()

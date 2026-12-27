@@ -272,7 +272,8 @@ jobs:
       - name: Build and smoke-test release executables
         shell: pwsh
         run: |
-          cargo build --release --bin rez-next --bin rez
+          cargo build --release --locked --bin rez-next
+          Copy-Item -LiteralPath target/release/rez-next.exe -Destination target/release/rez.exe
           target/release/rez-next.exe --version
           target/release/rez.exe --version
       - name: Smoke-test CMD and PowerShell environment activation

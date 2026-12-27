@@ -78,7 +78,7 @@ async fn search_async(args: SearchArgs) -> RezCoreResult<()> {
 /// Add default repositories from rez config
 async fn add_default_repositories(repo_manager: &mut RepositoryManager) -> RezCoreResult<()> {
     let config = RezCoreConfig::load();
-    *repo_manager = RepositoryManager::from_package_paths(config.packages_path.clone())?;
+    *repo_manager = RepositoryManager::from_package_paths(config.package_search_paths())?;
     Ok(())
 }
 

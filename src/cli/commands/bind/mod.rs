@@ -298,11 +298,11 @@ pub(crate) fn parse_package_spec(spec: &str) -> RezCoreResult<(String, Option<St
 fn get_install_path(args: &BindArgs) -> RezCoreResult<PathBuf> {
     let config = RezCoreConfig::load();
     if args.release {
-        Ok(expand_home_path(&config.release_packages_path))
+        Ok(expand_home_path(&config.primary_release_package_path()))
     } else if let Some(ref path) = args.install_path {
         Ok(path.clone())
     } else {
-        Ok(expand_home_path(&config.local_packages_path))
+        Ok(expand_home_path(&config.primary_local_package_path()))
     }
 }
 

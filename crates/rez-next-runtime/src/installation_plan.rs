@@ -16,7 +16,7 @@ use rez_next_repository::{RepositoryManager, simple_repository::PackageRepositor
 use rez_next_solver::{DependencyResolver, SolverConfig};
 use rez_next_version::Version;
 
-use crate::{RezRuntime, RezRuntimeError, RuntimeTarget, repository::RuntimeRepository};
+use crate::{RezRuntime, RezRuntimeError, RuntimeTarget, repository::add_repositories};
 
 /// Failures while deriving an installation plan without executing a package.
 #[derive(Debug, Error)]
@@ -106,13 +106,7 @@ impl InstallationPlan {
         )?));
         if !package_paths.is_empty() {
             let runtime = RezRuntime::new(package_paths.iter().cloned())?;
-            for (index, path) in runtime.package_paths.iter().enumerate() {
-                repositories.add_repository(Box::new(
-                    RuntimeRepository::new(path, format!("dependency_repository_{index}"))
-                        .await
-                        .map_err(RezRuntimeError::Repository)?,
-                ));
-            }
+            add_repositories(&mut repositories, &runtime.package_paths, false);
         }
         // Target families precede the payload so Core selects a variant using
         // the actual resolved platform and architecture. Wildcard without '*'

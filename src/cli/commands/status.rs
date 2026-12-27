@@ -120,7 +120,7 @@ async fn setup_repositories(args: &StatusArgs) -> RezCoreResult<RepositoryManage
     let paths: Vec<String> = if args.paths.is_empty() {
         // Use configured packages_path from rez config
         let config = RezCoreConfig::load();
-        config.packages_path.clone()
+        config.package_search_paths()
     } else {
         args.paths
             .iter()
@@ -191,11 +191,7 @@ async fn show_repository_status(
 
     let paths = if args.paths.is_empty() {
         let config = RezCoreConfig::load();
-        let mut all_paths = resolve_filesystem_paths(config.packages_path.clone())?;
-        all_paths.extend(resolve_filesystem_paths([config
-            .local_packages_path
-            .clone()])?);
-        all_paths
+        resolve_filesystem_paths(config.package_search_paths())?
     } else {
         args.paths.clone()
     };
@@ -330,7 +326,7 @@ async fn show_general_status(
 
     // Repository information from config
     let paths = if args.paths.is_empty() {
-        resolve_filesystem_paths(config.packages_path.clone())?
+        resolve_filesystem_paths(config.package_search_paths())?
     } else {
         args.paths.clone()
     };

@@ -18,6 +18,8 @@ object has the following stable fields:
 | `packages_path` | array of strings | Effective `REZ_PACKAGES_PATH` or configured package paths. |
 | `local_packages_path` | string | Effective local package repository. |
 | `release_packages_path` | string | Effective release package repository. |
+| `local_packages_paths` | array of strings | Ordered local repositories when configured. |
+| `release_packages_paths` | array of strings | Ordered release repositories when configured. |
 | `config_file` | string or null | First sourced configuration file. |
 | `python_version` | string or null | Detected Python version, when Python is available on `PATH`. |
 

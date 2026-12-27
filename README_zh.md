@@ -21,6 +21,11 @@
 
 ## 安装
 
+编辑器、启动器和构建工具可以通过 [Rust、Python、Node.js 或 C++17 SDK](docs/runtime-sdks_zh.md)
+复用同一套包名补全、版本选择和环境解析逻辑。[语言服务器示例](examples/rez-lsp-integration/)
+实现了 `rez-lsp-server` 的补全接口。运行 `vx just sdk-package` 可在本机打包 Node.js 和 C++ SDK，
+并用独立项目安装和测试产物。
+
 ### Linux / macOS
 
 ```bash

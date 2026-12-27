@@ -13,6 +13,8 @@ mod serialization_tests {
         pkg.description = Some("A test package for serialization".to_string());
         pkg.authors = vec!["Alice".to_string(), "Bob".to_string()];
         pkg.requires = vec!["python>=3.8".to_string(), "maya>=2022".to_string()];
+        pkg.set_optional_requires(vec!["arnold-7".to_string()]);
+        pkg.set_provides(vec!["studio_python".to_string()]);
         pkg.tools = vec!["my_tool".to_string()];
         pkg
     }
@@ -77,6 +79,16 @@ mod serialization_tests {
         let json = PackageSerializer::save_to_json(&package).unwrap();
         let restored = PackageSerializer::load_from_json(&json).unwrap();
         assert_eq!(restored.arbitrary_fields(), package.arbitrary_fields());
+        assert_eq!(
+            restored.optional_requires(),
+            package.optional_requires(),
+            "optional dependency metadata should survive serialization"
+        );
+        assert_eq!(
+            restored.provides(),
+            package.provides(),
+            "virtual package metadata should survive serialization"
+        );
     }
 
     #[test]

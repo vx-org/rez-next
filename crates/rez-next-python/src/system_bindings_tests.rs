@@ -39,15 +39,20 @@ mod test_platform {
     }
 
     #[test]
-    fn test_arch_x86_64_maps_correctly() {
+    fn test_arch_matches_rez_host_spelling() {
+        // Python package requests use platform.machine() on Windows.
         #[cfg(target_arch = "x86_64")]
-        {
-            assert_eq!(PySystem::arch_pub(), "x86_64");
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            assert!(!PySystem::arch_pub().is_empty());
-        }
+        assert_eq!(
+            PySystem::arch_pub(),
+            if cfg!(windows) { "AMD64" } else { "x86_64" }
+        );
+        #[cfg(target_arch = "aarch64")]
+        assert_eq!(
+            PySystem::arch_pub(),
+            if cfg!(windows) { "ARM64" } else { "arm_64" }
+        );
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        assert_eq!(PySystem::arch_pub(), std::env::consts::ARCH);
     }
 }
 

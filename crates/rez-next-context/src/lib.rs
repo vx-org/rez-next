@@ -11,6 +11,7 @@
 mod context;
 mod environment;
 mod execution;
+mod python_hooks;
 mod resolved_context;
 mod serialization;
 mod shell;

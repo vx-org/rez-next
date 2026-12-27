@@ -166,7 +166,7 @@ fn source_paths(options: &PackageTransferOptions) -> RezCoreResult<Vec<PathBuf>>
             .collect()
     } else {
         let config = rez_next_common::config::RezCoreConfig::load();
-        config.packages_path.clone()
+        config.package_search_paths()
     };
     resolve_filesystem_paths(entries)
 }

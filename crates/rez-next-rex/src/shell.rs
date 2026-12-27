@@ -198,7 +198,14 @@ fn generate_cmd_script(env: &RexEnvironment) -> String {
         let mut aliases: Vec<_> = env.aliases.iter().collect();
         aliases.sort_by_key(|(k, _)| k.as_str());
         for (name, cmd) in &aliases {
-            lines.push(format!("DOSKEY {}={}", name, cmd));
+            // DOSKEY discards the caller's arguments unless a macro expands
+            // them explicitly. Keep user-defined positional templates intact.
+            let has_arguments = cmd
+                .as_bytes()
+                .windows(2)
+                .any(|pair| matches!(pair, [b'$', b'*' | b'1'..=b'9']));
+            let tail = if has_arguments { "" } else { " $*" };
+            lines.push(format!("DOSKEY {name}={cmd}{tail}"));
         }
     }
 
@@ -251,7 +258,26 @@ fn generate_powershell_script(env: &RexEnvironment) -> String {
     let mut aliases: Vec<_> = env.aliases.iter().collect();
     aliases.sort_by_key(|(k, _)| k.as_str());
     for (name, cmd) in &aliases {
-        lines.push(format!("Set-Alias -Name {} -Value \"{}\"", name, cmd));
+        // Set-Alias takes a literal executable name. Strip a single shell
+        // quoting layer and keep PowerShell from interpolating path contents.
+        let target = ['"', '\'']
+            .into_iter()
+            .find_map(|quote| {
+                cmd.strip_prefix(quote)?
+                    .strip_suffix(quote)
+                    .filter(|inner| !inner.contains(quote))
+            })
+            .unwrap_or(cmd);
+        let target = target.replace('\'', "''");
+        let name = if name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            name.to_string()
+        } else {
+            format!("'{}'", name.replace('\'', "''"))
+        };
+        lines.push(format!("Set-Alias -Name {name} -Value '{target}'"));
     }
 
     if !env.startup_commands.is_empty() {

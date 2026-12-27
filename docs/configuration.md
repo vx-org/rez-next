@@ -171,6 +171,25 @@ When `REZ_<KEY>` is supplied as a plain string:
 | Integer | `thread_count` | Parsed as `usize`; unparsable text stays a string so assignment rejects it instead of silently clearing the file value |
 | Other keys | Everything else | Passed as string (use `REZ_<KEY>_JSON` for arrays, objects, booleans, or numbers) |
 
+### Multiple local and release repositories
+
+`local_packages_path` and `release_packages_path` remain the compatibility
+fields for one repository. The rez-next extension fields
+`local_packages_paths` and `release_packages_paths` accept ordered path lists.
+They are merged into package discovery with duplicate paths removed. The first
+entry remains the destination selected by build and release commands.
+
+```yaml
+local_packages_paths:
+  - ~/packages/local
+  - ~/packages/local-secondary
+release_packages_paths:
+  - ~/.rez/packages/int
+  - /mnt/archive/rez-packages
+```
+
+An empty list falls back to the corresponding singular field.
+
 When `REZ_CACHE_JSON` provides a partial object (for example,
 `{"memory_cache_size": 500}`), `RezCoreConfig` merges it into the existing
 `cache` object so sibling keys from config files are preserved. Unknown keys

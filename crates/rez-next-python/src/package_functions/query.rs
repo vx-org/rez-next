@@ -234,45 +234,38 @@ pub fn walk_packages(py: Python, paths: Option<Vec<String>>) -> PyResult<Py<PyAn
 #[pyfunction]
 #[pyo3(signature = (paths=None))]
 pub fn iter_package_families(paths: Option<Vec<String>>) -> PyResult<Vec<PyPackageFamily>> {
-    use std::collections::HashMap;
-
     let rt = get_runtime();
-    let repo_manager = make_repo_manager(paths)?;
-
-    // Get all family names
-    let family_names = rt
-        .block_on(repo_manager.list_packages())
-        .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-
-    // Group packages by family name
-    let mut families: HashMap<String, Vec<PyPackage>> = HashMap::new();
-
-    for name in &family_names {
-        let packages = rt
-            .block_on(repo_manager.find_packages(name))
-            .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;
-
-        let py_packages: Vec<PyPackage> =
-            packages.iter().map(|p| PyPackage((**p).clone())).collect();
-
-        families.insert(name.clone(), py_packages);
-    }
-
-    // Convert to PyPackageFamily objects
-    let mut result: Vec<PyPackageFamily> = families
-        .into_iter()
-        .map(|(name, packages)| {
-            let mut family = PyPackageFamily::new(name);
-            for pkg in packages {
-                family.add_package(pkg);
+    let manager = make_repo_manager(paths)?;
+    let names = rt
+        .block_on(manager.list_packages())
+        .map_err(|error| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
+    let mut result = Vec::with_capacity(names.len());
+    for name in names {
+        match rt.block_on(manager.find_packages(&name)) {
+            Ok(packages) => {
+                if packages.is_empty() {
+                    continue;
+                }
+                let mut family = PyPackageFamily::new(name);
+                for package in packages {
+                    family.add_package(PyPackage((*package).clone()));
+                }
+                result.push(family);
             }
-            family
-        })
-        .collect();
-
-    // Sort by family name
-    result.sort_by(|a, b| a.name.cmp(&b.name));
-
+            Err(error) => {
+                let headers = rt
+                    .block_on(manager.find_headers(&name))
+                    .map_err(|_| pyo3::exceptions::PyRuntimeError::new_err(error.to_string()))?;
+                if !headers.is_empty() {
+                    result.push(PyPackageFamily::metadata_only(
+                        name,
+                        headers,
+                        error.to_string(),
+                    ));
+                }
+            }
+        }
+    }
     Ok(result)
 }
 

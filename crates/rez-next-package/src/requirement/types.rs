@@ -288,6 +288,14 @@ impl VersionConstraint {
             }
             VersionConstraint::Range(min, max) => version >= min && version < max,
             VersionConstraint::Multiple(constraints) => {
+                // Closed Rez intervals include the named upper endpoint, but
+                // not a later patch release under that endpoint.
+                if let [Self::GreaterThanOrEqual(lo), Self::LessThanOrEqual(hi)] =
+                    constraints.as_slice()
+                {
+                    return version.cmp_components(lo).is_ge()
+                        && version.cmp_components(hi).is_le();
+                }
                 constraints.iter().all(|c| c.is_satisfied_by(version))
             }
             VersionConstraint::Alternative(constraints) => {

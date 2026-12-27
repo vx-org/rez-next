@@ -87,7 +87,7 @@ def test_authentication_only_mode_cannot_start_release_builds():
         in workflow
     )
     assert "verify-version:\n    if: ${{ !inputs.verify_publisher_only }}" in workflow
-    for job in ("build", "build-wheels"):
+    for job in ("build", "build-wheels", "build-host-sdks"):
         definition = workflow.split(f"  {job}:\n", 1)[1].split("    steps:", 1)[0]
         assert "needs: verify-version" in definition
 

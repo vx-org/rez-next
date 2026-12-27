@@ -166,7 +166,7 @@ async fn setup_repositories(args: &DiffArgs) -> RezCoreResult<RepositoryManager>
     } else {
         // Use configured package paths
         let config = RezCoreConfig::load();
-        config.packages_path.clone()
+        config.package_search_paths()
     };
 
     RepositoryManager::from_package_paths(paths)

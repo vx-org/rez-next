@@ -405,6 +405,14 @@ static REGISTRY: Lazy<Vec<KeyDef>> = Lazy::new(|| {
             doc: "Where locally-built packages are released to.",
         },
         KeyDef {
+            name: "local_packages_paths",
+            ty: KeyType::PathList,
+            default: Some(JsonValue::Array(vec![])),
+            origin: Origin::RezNext,
+            deprecated: false,
+            doc: "Ordered local package repositories. Empty uses local_packages_path.",
+        },
+        KeyDef {
             name: "release_packages_path",
             ty: KeyType::Str,
             // rez uses forward slashes on every platform, including Windows.
@@ -412,6 +420,14 @@ static REGISTRY: Lazy<Vec<KeyDef>> = Lazy::new(|| {
             origin: Origin::Rez,
             deprecated: false,
             doc: "Where released packages are installed to.",
+        },
+        KeyDef {
+            name: "release_packages_paths",
+            ty: KeyType::PathList,
+            default: Some(JsonValue::Array(vec![])),
+            origin: Origin::RezNext,
+            deprecated: false,
+            doc: "Ordered release package repositories. Empty uses release_packages_path.",
         },
         KeyDef {
             name: "plugin_path",

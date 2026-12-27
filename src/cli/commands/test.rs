@@ -185,11 +185,15 @@ impl PackageTestRunner {
                     .map(|path| path.to_string_lossy().into_owned())
                     .collect()
             })
-            .unwrap_or_else(|| config.packages_path.clone());
+            .unwrap_or_else(|| config.package_search_paths());
         let mut search_paths = resolve_filesystem_paths(configured_entries)?;
-        let local_path = expand_home_path(&config.local_packages_path);
+        let local_paths = config
+            .local_package_paths()
+            .iter()
+            .map(|path| expand_home_path(path))
+            .collect::<Vec<_>>();
         if args.paths.is_none() && args.no_local {
-            search_paths.retain(|path| path != &local_path);
+            search_paths.retain(|path| !local_paths.iter().any(|local| path == local));
         }
         let candidates = [working_dir.join("package.py")];
 

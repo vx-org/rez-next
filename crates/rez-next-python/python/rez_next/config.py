@@ -435,9 +435,11 @@ packages_path: list[str] = [
 
 # The path that Rez will locally install packages to when ``rez-build`` is used.
 local_packages_path: str = "~/packages"
+local_packages_paths: list[str] = []
 
 # The path that Rez will deploy packages to when ``rez-release`` is used.
 release_packages_path: str = "~/.rez/packages/int"
+release_packages_paths: list[str] = []
 
 # Where temporary files go. Defaults to appropriate path depending on your
 # system (e.g. ``/tmp`` on *nix). It is highly recommended to use local storage.
@@ -969,7 +971,9 @@ config_schema = {
     "pip_extra_args": OptionalStrList,
     "pip_install_remaps": PipInstallRemaps,
     "local_packages_path": Str,
+    "local_packages_paths": PathList,
     "release_packages_path": Str,
+    "release_packages_paths": PathList,
     "dot_image_format": Str,
     "build_directory": Str,
     "default_build_process": Str,
@@ -1103,7 +1107,10 @@ def _load_config_py(filepath):
         # The bundled defaults module imports Config relatively. User config
         # files remain standalone scripts, matching upstream Rez.
         g["__package__"] = __package__
-    with open(filepath) as f:
+    # Rez configuration sources are UTF-8 files. Explicitly select the
+    # encoding so Windows code-page defaults cannot reject bundled or user
+    # configuration containing non-ASCII text.
+    with open(filepath, encoding="utf-8") as f:
         try:
             code = compile(f.read(), filepath, "exec")
             exec(code, g)
@@ -1299,9 +1306,9 @@ class Config:
     @property
     def nonlocal_packages_path(self):
         paths = list(self.packages_path)
-        lp = self.local_packages_path
-        if lp in paths:
-            paths.remove(lp)
+        for local_path in [self.local_packages_path, *self.local_packages_paths]:
+            if local_path in paths:
+                paths.remove(local_path)
         return paths
 
     def copy(self, overrides=None, locked=False):

@@ -335,7 +335,7 @@ fn get_search_paths(args: &BundleArgs, config: &RezCoreConfig) -> RezCoreResult<
             .map(|path| path.to_string_lossy().into_owned())
             .collect()
     } else {
-        config.packages_path.clone()
+        config.package_search_paths()
     };
     rez_next_repository::package_repository::spec::resolve_filesystem_paths(entries)
 }

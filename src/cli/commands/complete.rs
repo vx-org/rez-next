@@ -215,7 +215,7 @@ __REZ_POWERSHELL_COMMANDS__
 /// other repository type is implemented yet.
 ///
 fn build_manager(config: &RezCoreConfig) -> RezCoreResult<RepositoryManager> {
-    RepositoryManager::from_package_paths(config.packages_path.clone())
+    RepositoryManager::from_package_paths(config.package_search_paths())
 }
 
 /// List package names matching a prefix
