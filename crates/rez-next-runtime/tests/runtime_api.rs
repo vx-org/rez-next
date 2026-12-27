@@ -55,6 +55,16 @@ fn test_optional_requires_are_non_fatal_and_constrain_existing_packages() {
                 .resolve(["application", "plugin-2"]),
         )
         .unwrap();
+    let snapshot = resolved.clone().into_snapshot();
+    let application = snapshot
+        .packages
+        .iter()
+        .find(|package| package.name == "application")
+        .unwrap();
+    assert_eq!(
+        application.metadata.get("optional_requires"),
+        Some(&serde_json::json!(["plugin-2"]))
+    );
     assert!(resolved.context().resolved_packages.iter().any(
         |package| package.name == "plugin" && package.version.as_ref().unwrap().as_str() == "2"
     ));
@@ -99,6 +109,11 @@ fn test_provides_resolves_a_virtual_family_to_the_real_package_payload() {
     assert_eq!(
         resolved.environment().get("PROVIDER_ROOT"),
         Some(&provider_root.to_string_lossy().into_owned())
+    );
+    let snapshot = resolved.into_snapshot();
+    assert_eq!(
+        snapshot.packages[0].metadata.get("provides"),
+        Some(&serde_json::json!(["virtual_tool"]))
     );
 }
 

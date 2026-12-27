@@ -6,6 +6,15 @@
 
 Python bindings expose a **curated compatibility surface** through the `rez_next` package. Documented common workflows are production-ready, but rez-next intentionally does not mirror every Rez internal API.
 
+### Extensible package metadata
+
+`rez_next.Package` exposes `metadata_keys()`, `get_metadata(key)` and
+`set_metadata(key, value)` for package attributes that may grow over time.
+`optional_requires` and `provides` are available as ordinary package
+properties and also appear through the metadata interface. Values are kept as
+native Python JSON-compatible objects, so a package can add structured metadata
+without requiring a new binding method for every field.
+
 ## Architecture
 
 ```

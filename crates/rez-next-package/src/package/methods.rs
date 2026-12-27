@@ -100,6 +100,93 @@ impl Package {
             .unwrap_or_default()
     }
 
+    /// Return all extensible package metadata, including built-in metadata
+    /// lists such as `optional_requires` and `provides`.
+    #[must_use]
+    pub fn metadata_fields(&self) -> HashMap<String, serde_json::Value> {
+        let mut fields = self.arbitrary_fields();
+        let optional_requires = self.optional_requires();
+        if !optional_requires.is_empty() {
+            fields.insert(
+                "optional_requires".to_string(),
+                serde_json::Value::Array(
+                    optional_requires
+                        .into_iter()
+                        .map(serde_json::Value::String)
+                        .collect(),
+                ),
+            );
+        }
+        let provides = self.provides();
+        if !provides.is_empty() {
+            fields.insert(
+                "provides".to_string(),
+                serde_json::Value::Array(
+                    provides
+                        .into_iter()
+                        .map(serde_json::Value::String)
+                        .collect(),
+                ),
+            );
+        }
+        fields
+    }
+
+    /// Return extensible package metadata keys in stable order.
+    #[must_use]
+    pub fn metadata_keys(&self) -> Vec<String> {
+        let mut keys = self.metadata_fields().into_keys().collect::<Vec<_>>();
+        keys.sort();
+        keys
+    }
+
+    /// Return one extensible package metadata value, if present.
+    #[must_use]
+    pub fn metadata_value(&self, key: &str) -> Option<serde_json::Value> {
+        self.metadata_fields().remove(key)
+    }
+
+    /// Store one extensible package metadata value.
+    pub fn set_metadata_value(
+        &mut self,
+        key: String,
+        value: serde_json::Value,
+    ) -> Result<(), RezCoreError> {
+        match key.as_str() {
+            "optional_requires" => {
+                self.set_optional_requires(parse_metadata_string_list(&key, value)?);
+            }
+            "provides" => {
+                self.set_provides(parse_metadata_string_list(&key, value)?);
+            }
+            _ => self.set_arbitrary_value(key, value),
+        }
+        Ok(())
+    }
+
+    /// Replace extensible package metadata while preserving built-in fields.
+    pub fn set_metadata_fields(
+        &mut self,
+        fields: HashMap<String, serde_json::Value>,
+    ) -> Result<(), RezCoreError> {
+        let mut arbitrary = HashMap::new();
+        for (key, value) in fields {
+            match key.as_str() {
+                "optional_requires" => {
+                    self.set_optional_requires(parse_metadata_string_list(&key, value)?);
+                }
+                "provides" => {
+                    self.set_provides(parse_metadata_string_list(&key, value)?);
+                }
+                _ => {
+                    arbitrary.insert(key, value);
+                }
+            }
+        }
+        self.set_arbitrary_fields(arbitrary);
+        Ok(())
+    }
+
     /// Return one arbitrary package attribute, if present.
     #[must_use]
     pub fn arbitrary_value(&self, key: &str) -> Option<serde_json::Value> {
@@ -521,6 +608,17 @@ impl Package {
 const ARBITRARY_FIELDS_CONFIG_KEY: &str = "__rez_next_arbitrary_fields";
 const OPTIONAL_REQUIRES_CONFIG_KEY: &str = "__rez_next_optional_requires";
 const PROVIDES_CONFIG_KEY: &str = "__rez_next_provides";
+
+fn parse_metadata_string_list(
+    key: &str,
+    value: serde_json::Value,
+) -> Result<Vec<String>, RezCoreError> {
+    serde_json::from_value(value).map_err(|error| {
+        RezCoreError::PackageParse(format!(
+            "metadata '{key}' must be a list of strings: {error}"
+        ))
+    })
+}
 
 impl Package {
     fn metadata_list(&self, key: &str) -> Vec<String> {

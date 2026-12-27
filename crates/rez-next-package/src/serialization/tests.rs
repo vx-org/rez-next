@@ -92,6 +92,29 @@ mod serialization_tests {
     }
 
     #[test]
+    fn test_metadata_interface_keeps_builtin_and_custom_values_together() {
+        let mut package = make_test_package();
+        package
+            .set_metadata_value(
+                "studio_channel".to_string(),
+                serde_json::json!({"name": "stable", "priority": 2}),
+            )
+            .unwrap();
+
+        let fields = package.metadata_fields();
+        assert_eq!(fields["optional_requires"], serde_json::json!(["arnold-7"]));
+        assert_eq!(fields["provides"], serde_json::json!(["studio_python"]));
+        assert_eq!(
+            fields["studio_channel"],
+            serde_json::json!({"name": "stable", "priority": 2})
+        );
+        assert_eq!(
+            package.metadata_value("studio_channel"),
+            Some(serde_json::json!({"name": "stable", "priority": 2}))
+        );
+    }
+
+    #[test]
     fn test_write_yaml_and_read_back() {
         use tempfile::TempDir;
         let tmp = TempDir::new().unwrap();

@@ -17,6 +17,12 @@ pub struct ResolvedPackage {
     pub root: Option<String>,
     /// Tools exported by the selected package.
     pub tools: Vec<String>,
+    /// Extensible package metadata exposed to SDK consumers.
+    ///
+    /// Built-in metadata such as `optional_requires` and `provides` uses the
+    /// same map as future package attributes. Unknown values stay JSON typed
+    /// across the Node and Python bindings.
+    pub metadata: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 /// A host-owned environment, without solver internals or process side effects.
@@ -37,11 +43,15 @@ impl ResolvedEnvironment {
             packages: context
                 .resolved_packages
                 .into_iter()
-                .map(|package| ResolvedPackage {
-                    root: package.root(),
-                    name: package.name,
-                    version: package.version.map(|v| v.as_str().to_owned()),
-                    tools: package.tools,
+                .map(|package| {
+                    let metadata = package.metadata_fields().into_iter().collect();
+                    ResolvedPackage {
+                        root: package.root(),
+                        name: package.name,
+                        version: package.version.map(|v| v.as_str().to_owned()),
+                        tools: package.tools,
+                        metadata,
+                    }
                 })
                 .collect(),
             environment: context.environment_vars.into_iter().collect(),

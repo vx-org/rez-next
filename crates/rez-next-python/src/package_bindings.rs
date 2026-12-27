@@ -252,6 +252,62 @@ impl PyPackage {
         self.0.arbitrary_keys()
     }
 
+    /// Return all extensible package metadata keys in stable order.
+    fn metadata_keys(&self) -> Vec<String> {
+        self.0.metadata_keys()
+    }
+
+    /// Return one extensible package metadata value as a native Python value.
+    fn get_metadata<'py>(&self, py: Python<'py>, key: &str) -> PyResult<Option<Bound<'py, PyAny>>> {
+        self.0
+            .metadata_value(key)
+            .map(|value| json_value_to_python(py, &value))
+            .transpose()
+    }
+
+    /// Store one extensible package metadata value.
+    fn set_metadata(
+        &mut self,
+        py: Python<'_>,
+        key: String,
+        value: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        let json = PyModule::import(py, "json")?
+            .getattr("dumps")?
+            .call1((value,))?;
+        let json: String = json.extract()?;
+        let value = serde_json::from_str(&json).map_err(|error| {
+            pyo3::exceptions::PyValueError::new_err(format!(
+                "Invalid metadata value for '{key}': {error}"
+            ))
+        })?;
+        self.0
+            .set_metadata_value(key, value)
+            .map_err(|error| pyo3::exceptions::PyValueError::new_err(error.to_string()))
+    }
+
+    /// Optional requirements considered when the package is already selected.
+    #[getter]
+    fn optional_requires(&self) -> Vec<String> {
+        self.0.optional_requires()
+    }
+
+    #[setter]
+    fn set_optional_requires(&mut self, requirements: Vec<String>) {
+        self.0.set_optional_requires(requirements);
+    }
+
+    /// Virtual package families supplied by this package.
+    #[getter]
+    fn provides(&self) -> Vec<String> {
+        self.0.provides()
+    }
+
+    #[setter]
+    fn set_provides(&mut self, provides: Vec<String>) {
+        self.0.set_provides(provides);
+    }
+
     /// Return an arbitrary package attribute as its native Python value.
     fn get_arbitrary<'py>(
         &self,
@@ -554,12 +610,24 @@ impl PyPackage {
             pkg.config = val.extract()?;
         }
 
+        // Apply built-in metadata after copying the user config map so the
+        // reserved metadata slots cannot be overwritten by construction order.
+        if let Some(val) = data.get_item("optional_requires")? {
+            pkg.set_optional_requires(val.extract()?);
+        }
+
+        if let Some(val) = data.get_item("provides")? {
+            pkg.set_provides(val.extract()?);
+        }
+
         const STANDARD_FIELDS: &[&str] = &[
             "name",
             "version",
             "description",
             "authors",
             "requires",
+            "optional_requires",
+            "provides",
             "build_requires",
             "private_build_requires",
             "variants",
@@ -678,6 +746,12 @@ impl PyPackage {
         }
         if !self.0.requires.is_empty() {
             dict.set_item("requires", self.0.requires.clone())?;
+        }
+        if !self.0.optional_requires().is_empty() {
+            dict.set_item("optional_requires", self.0.optional_requires())?;
+        }
+        if !self.0.provides().is_empty() {
+            dict.set_item("provides", self.0.provides())?;
         }
         if !self.0.build_requires.is_empty() {
             dict.set_item("build_requires", self.0.build_requires.clone())?;

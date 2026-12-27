@@ -10,7 +10,9 @@ Upstream Python Rez is used for behavioural tests separately.
 Each request brings in one transitive dependency and sets an environment
 variable. The benchmark checks both outcomes on every iteration. It creates
 the temporary directory tree before starting the timer. The session column
-reuses parsed definitions and constructs a new environment on every call.
+reuses parsed definitions and constructs a new environment on every call. The
+benchmark also prints `snapshot=true` rows for the SDK-owned snapshot and
+metadata serialization path.
 
 | Unrelated families | Baseline | Fresh resolve | Reused session |
 | ---: | ---: | ---: | ---: |

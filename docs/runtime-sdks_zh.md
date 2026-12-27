@@ -48,6 +48,15 @@ version = "3.11.8"
 provides = ["python_runtime"]
 ```
 
+## 可扩展的解析元数据
+
+四种 SDK 返回的已解析包都包含 `metadata`。它同时承载自定义包属性和
+`optional_requires`、`provides` 等内置兼容字段。新增包属性时可以沿用这条
+通道，不必为每种语言重复增加结构字段。
+
+Python 和 Node.js 保留 JSON 值类型。C++17 将每个 metadata 值作为 UTF-8
+JSON 字符串返回，以保持 ABI 简单且可向后扩展。
+
 ## 试用本地包库
 
 以下示例假设 `~/packages/python/3.11.0/package.py` 存在。把包名替换成你的实际依赖即可。

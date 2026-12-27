@@ -79,8 +79,9 @@ exhaustive: a root-reachable symbol on neither list is not covered.
 `Package` is an extensible metadata boundary. Additive package metadata uses
 named accessors and the existing metadata storage path, so new Rez-compatible
 attributes do not require expanding the public struct layout. Consumers should
-use methods such as `optional_requires()` and `provides()` when reading these
-lists, and their corresponding setters when constructing package metadata.
+use `metadata_fields()` / `metadata_value()` for generic access, or methods
+such as `optional_requires()` and `provides()` for built-in lists, with the
+corresponding setters when constructing package metadata.
 
 ### `rez-next-repository`
 

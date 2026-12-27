@@ -103,7 +103,9 @@ def test_session_completes_and_resolves_from_the_same_repository(tmp_path, monke
         """name = "sdk_app"
 version = "1.0"
 requires = ["sdk_python-3"]
+optional_requires = ["sdk_optional_tool-1"]
 tools = ["sdk_tool"]
+studio_channel = "stable"
 def commands():
     env.SDK_ROOT = "{root}"
 """,
@@ -120,7 +122,10 @@ def commands():
     assert result["environment"]["REZ_SDK_PYTHON_VERSION"] == "3.9.0"
     assert Path(result["environment"]["SDK_ROOT"]) == app
     assert len(result["packages"]) == 2
-    assert next(p for p in result["packages"] if p["name"] == "sdk_app")["tools"] == ["sdk_tool"]
+    app_result = next(p for p in result["packages"] if p["name"] == "sdk_app")
+    assert app_result["tools"] == ["sdk_tool"]
+    assert app_result["metadata"]["studio_channel"] == "stable"
+    assert app_result["metadata"]["optional_requires"] == ["sdk_optional_tool-1"]
     (repo / "sdk_python" / ".ignore3.11.0").touch()
     assert session.versions("sdk_python") == ["3.11.0", "3.9.0"]
     session.refresh()

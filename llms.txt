@@ -60,6 +60,9 @@ inferred by default. See `docs/rust-integration.md` for the support boundary and
 Package definitions support ordered `local_packages_paths` and
 `release_packages_paths` configuration, weak `optional_requires`, and virtual
 family aliases through `provides`.
+Resolved SDK package snapshots expose extensible JSON-compatible `metadata`
+with the same built-in keys. Python packages also provide
+`metadata_keys()`, `get_metadata()` and `set_metadata()`.
 
 ## Editor and launcher integrations
 

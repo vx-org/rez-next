@@ -19,6 +19,8 @@ export interface ResolvedPackage {
   version: string | null
   root: string | null
   tools: string[]
+  /** Extensible package metadata, including optional_requires and provides. */
+  metadata: Record<string, unknown>
 }
 
 export interface Resolution {

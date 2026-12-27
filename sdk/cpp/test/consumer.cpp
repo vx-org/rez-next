@@ -23,6 +23,13 @@ std::string value(const rez_next::Resolution& resolved, const char* key) {
     }
     throw std::runtime_error(std::string("Missing environment variable ") + key);
 }
+
+std::string metadata(const rez_next::ResolvedPackage& package, const char* key) {
+    for (const auto& entry : package.metadata) {
+        if (entry.name == key) return std::string(entry.value);
+    }
+    throw std::runtime_error(std::string("Missing package metadata ") + key);
+}
 }  // namespace
 
 int main() try {
@@ -40,6 +47,17 @@ int main() try {
     const std::vector<rust::String> requests{"sdk_app", "sdk_python<3.10"};
     const auto resolved = session->resolve(view(requests));
     check(resolved.packages.size() == 2, "transitive dependency");
+    const auto app_metadata = resolved.packages[0].name == "sdk_app"
+                                  ? resolved.packages[0].metadata
+                                  : resolved.packages[1].metadata;
+    bool has_optional_metadata = false;
+    for (const auto& entry : app_metadata) {
+        if (entry.name == "optional_requires" &&
+            std::string(entry.value) == "[\"sdk_optional_tool-1\"]") {
+            has_optional_metadata = true;
+        }
+    }
+    check(has_optional_metadata, "optional metadata");
     check(value(resolved, "REZ_SDK_PYTHON_VERSION") == "3.9.0", "version selection");
     check(value(resolved, "SDK_INPUT") == "kept", "parent");
     check(std::filesystem::equivalent(std::filesystem::u8path(value(resolved, "SDK_ROOT")),
@@ -49,6 +67,9 @@ int main() try {
     check(virtual_resolution.packages.size() == 1 &&
               virtual_resolution.packages[0].name == "sdk_provider",
           "virtual package");
+    check(metadata(virtual_resolution.packages[0], "provides") ==
+              "[\"sdk_virtual\"]",
+          "virtual metadata");
     check(value(virtual_resolution, "REZ_SDK_PROVIDER_VERSION") == "1.0",
           "virtual package environment");
     const std::vector<rust::String> secondary_request{"sdk_secondary"};

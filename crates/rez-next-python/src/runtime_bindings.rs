@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyModule};
 use rez_next_runtime::{RezRuntime, RuntimeSession};
 
 use crate::runtime::get_runtime;
@@ -109,12 +109,20 @@ impl PyRuntimeSession {
             .into_snapshot();
         let result = PyDict::new(py);
         let mut packages = Vec::with_capacity(resolved.packages.len());
+        let json = PyModule::import(py, "json")?;
         for package in resolved.packages {
             let entry = PyDict::new(py);
             entry.set_item("name", package.name)?;
             entry.set_item("version", package.version)?;
             entry.set_item("root", package.root)?;
             entry.set_item("tools", package.tools)?;
+            let metadata = PyDict::new(py);
+            for (key, value) in package.metadata {
+                let encoded = serde_json::to_string(&value).map_err(runtime_error)?;
+                let value = json.getattr("loads")?.call1((encoded,))?;
+                metadata.set_item(key, value)?;
+            }
+            entry.set_item("metadata", metadata)?;
             packages.push(entry);
         }
         result.set_item("packages", packages)?;
