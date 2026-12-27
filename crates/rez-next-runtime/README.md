@@ -23,6 +23,12 @@ No target is inferred by default. Explicit targets always constrain the
 `platform` and `arch` package families, including variant selection. Injecting
 an empty parent environment isolates the result from ambient variables.
 
+For an editor, create `let mut session = runtime.session();` and call
+`session.completions().requests("~python-3.", 20).await?` on each edit.
+Use `session.resolve(["python-3"]).await?.into_snapshot()` when activating
+the selected environment. Call `session.refresh()` when repository contents
+change. Link targets require explicit trust via `with_package_links(true)`.
+
 For a binary package builder, the same facade provides a read-only installation
 plan. It parses the original definition through Core, resolves its actual
 variant with the strict solver, and returns Core's canonical repository paths.

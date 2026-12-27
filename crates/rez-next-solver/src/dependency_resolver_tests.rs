@@ -278,6 +278,173 @@ mod tests {
         assert_eq!(resolved_ver, "1.5.0", "Should resolve exact version 1.5.0");
     }
 
+    #[tokio::test]
+    async fn an_explicit_prerelease_is_available_without_changing_unpinned_requests() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_package(tmp.path(), "painter", "1.0", &[]);
+        write_package(tmp.path(), "painter", "2.0.dev", &[]);
+        write_package(tmp.path(), "palette", "1", &["painter-2.0.dev"]);
+        let manager = RepositoryManager::from_filesystem_paths([tmp.path()]);
+        let mut resolver = DependencyResolver::new(
+            Arc::new(manager),
+            SolverConfig {
+                strict_mode: true,
+                ..Default::default()
+            },
+        );
+        for (request, expected) in [
+            ("painter==2.0.dev", "2.0.dev"),
+            ("palette", "2.0.dev"),
+            ("painter", "1.0"),
+            ("painter-1+", "1.0"),
+        ] {
+            let result = resolver
+                .resolve(vec![request.parse().unwrap()])
+                .await
+                .unwrap();
+            let selected = result
+                .resolved_packages
+                .iter()
+                .find(|info| info.package.name == "painter")
+                .unwrap();
+            assert_eq!(
+                selected.package.version.as_ref().unwrap().as_str(),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn strict_resolution_reconsiders_the_ancestor_which_pinned_a_conflict() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        write_package(repo, "app", "1", &["codec-3", "reader"]);
+        write_package(repo, "codec", "3.1", &[]);
+        write_package(repo, "codec", "2.1", &[]);
+        write_package(repo, "reader", "2", &["bridge-2"]);
+        write_package(repo, "reader", "1", &["bridge-1"]);
+        write_package(repo, "bridge", "2", &["codec-1..3", "unused"]);
+        write_package(repo, "bridge", "1", &["codec-3"]);
+        write_package(repo, "unused", "1", &[]);
+        let mut resolver = DependencyResolver::new(
+            Arc::new(RepositoryManager::from_filesystem_paths([repo])),
+            SolverConfig {
+                strict_mode: true,
+                ..Default::default()
+            },
+        );
+        let result = resolver
+            .resolve(vec!["app".parse().unwrap()])
+            .await
+            .unwrap();
+        assert_eq!(
+            result
+                .resolved_packages
+                .iter()
+                .map(|info| info.package.qualified_name())
+                .collect::<Vec<_>>(),
+            ["codec-3.1", "bridge-1", "reader-1", "app-1"]
+        );
+    }
+
+    #[tokio::test]
+    async fn relax_a_transitive_pin_before_downgrading_a_direct_request() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        write_package(repo, "viewer", "2", &["codec-2", "format"]);
+        write_package(repo, "viewer", "1", &["codec-1", "format"]);
+        write_package(repo, "format", "2", &["backend-1"]);
+        write_package(repo, "format", "1", &["backend-2"]);
+        write_package(repo, "backend", "1", &["codec-1"]);
+        write_package(repo, "backend", "2", &["codec-2"]);
+        write_package(repo, "codec", "1", &[]);
+        write_package(repo, "codec", "2", &[]);
+        let mut resolver = DependencyResolver::new(
+            Arc::new(RepositoryManager::from_filesystem_paths([repo])),
+            SolverConfig {
+                strict_mode: true,
+                ..Default::default()
+            },
+        );
+        let result = resolver
+            .resolve(vec!["viewer".parse().unwrap()])
+            .await
+            .unwrap();
+        assert_eq!(
+            result
+                .resolved_packages
+                .iter()
+                .map(|info| info.package.qualified_name())
+                .collect::<Vec<_>>(),
+            ["codec-2", "backend-2", "format-1", "viewer-2"]
+        );
+    }
+
+    #[tokio::test]
+    async fn late_exclusion_rechecks_an_already_selected_release() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        write_package(repo, "editor", "1", &["format", "filter"]);
+        write_package(repo, "format", "1", &[]);
+        write_package(repo, "format", "2", &[]);
+        write_package(repo, "filter", "1", &["!format-2"]);
+        let mut resolver = DependencyResolver::new(
+            Arc::new(RepositoryManager::from_filesystem_paths([repo])),
+            SolverConfig {
+                strict_mode: true,
+                ..Default::default()
+            },
+        );
+        let result = resolver
+            .resolve(vec!["editor".parse().unwrap()])
+            .await
+            .unwrap();
+        assert!(
+            result
+                .resolved_packages
+                .iter()
+                .any(|pkg| pkg.package.qualified_name() == "format-1")
+        );
+        assert!(
+            resolver
+                .resolve(vec!["editor".parse().unwrap(), "format-2".parse().unwrap()])
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn strict_resolution_can_replace_a_variant_with_an_unavailable_dependency() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path();
+        write_package(repo, "engine", "1", &[]);
+        write_package(repo, "adapter", "2", &["engine-1"]);
+        write_package(repo, "adapter", "1", &[]);
+        write_package(repo, "tool", "1", &[]);
+        std::fs::write(
+            repo.join("tool/1/package.py"),
+            "name = 'tool'\nversion = '1'\nrequires = ['adapter']\nvariants = [['engine-1'], ['engine-2']]\n",
+        )
+        .unwrap();
+        let mut resolver = DependencyResolver::new(
+            Arc::new(RepositoryManager::from_filesystem_paths([repo])),
+            SolverConfig {
+                strict_mode: true,
+                ..Default::default()
+            },
+        );
+        let result = resolver
+            .resolve(vec!["tool".parse().unwrap()])
+            .await
+            .unwrap();
+        assert_eq!(result.resolved_packages.len(), 3);
+        assert_eq!(
+            result.resolved_packages[1].package.qualified_name(),
+            "adapter-2"
+        );
+        assert_eq!(result.resolved_packages[2].variant_index, Some(0));
+    }
+
     /// Phase 70: Test diamond dependency pattern
     #[test]
     fn test_diamond_dependency() {

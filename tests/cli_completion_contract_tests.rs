@@ -114,6 +114,82 @@ fn version_completion_json_uses_rez_packages_path() {
 }
 
 #[test]
+fn release_copy_behaves_like_the_cargo_rez_entrypoint() {
+    let temp = completion_repo();
+    let copy = temp
+        .path()
+        .join(format!("rez{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_rez-next"), &copy).unwrap();
+    let repo = temp.path().join("packages");
+    let query = |program: &Path| {
+        Command::new(program)
+            .env_remove("REZ_NEXT_ENTRYPOINT")
+            .env_remove("REZ_NEXT_COMPLETE")
+            .env("REZ_PACKAGES_PATH", &repo)
+            .args([
+                "completions",
+                "requests",
+                "--prefix",
+                "~zz_completion_contract_python-3.",
+                "--json",
+            ])
+            .output()
+            .unwrap()
+    };
+    let packaged = query(&copy);
+    let direct = query(Path::new(env!("CARGO_BIN_EXE_rez")));
+    assert!(packaged.status.success());
+    assert!(direct.status.success());
+    assert_eq!(packaged.stdout, direct.stdout);
+    let result: serde_json::Value = serde_json::from_slice(&packaged.stdout).unwrap();
+    assert_eq!(
+        result["requests"][0],
+        "~zz_completion_contract_python-3.11.0"
+    );
+}
+
+#[test]
+fn partial_requests_preserve_operators_and_limit_newest_versions() {
+    let temp = completion_repo();
+    let repo = temp.path().join("packages");
+    for marker in ["~", "!"] {
+        let output = run_completion(
+            &repo,
+            &[
+                "completions",
+                "requests",
+                "--prefix",
+                &format!("{marker}zz_completion_contract_python>=3."),
+                "--limit",
+                "1",
+                "--json",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            response,
+            serde_json::json!({
+                "schema_version": 1,
+                "kind": "requests",
+                "requests": [format!("{marker}zz_completion_contract_python>=3.11.0")]
+            })
+        );
+    }
+    let output = run_completion(
+        &repo,
+        &["completions", "packages", "--limit", "0", "--json"],
+    );
+    assert!(output.status.success());
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(response["packages"], serde_json::json!([]));
+}
+
+#[test]
 fn shell_completion_registration_is_generated_for_all_supported_shells() {
     for (shell, marker) in [
         ("bash", "REZ_NEXT_COMPLETE"),

@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "cli")]
 use std::process::Command;
 
 use rstest::rstest;
@@ -271,6 +272,7 @@ fn test_installation_plan_rejects_traversing_family() {
     );
 }
 
+#[cfg(feature = "cli")]
 #[rstest]
 fn test_installation_plan_cli_emits_deterministic_json() {
     let temporary = tempfile::tempdir().unwrap();
@@ -303,6 +305,7 @@ fn test_installation_plan_cli_emits_deterministic_json() {
     assert_eq!(fs::read(definition).unwrap(), WITR.as_bytes());
 }
 
+#[cfg(feature = "cli")]
 #[rstest]
 fn test_installation_plan_cli_unsupported_target_has_no_json() {
     let temporary = tempfile::tempdir().unwrap();

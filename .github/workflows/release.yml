@@ -118,9 +118,9 @@ jobs:
           USE_CROSS: ${{ matrix.use-cross == true }}
         run: |
           if [ "$USE_CROSS" = "true" ]; then
-            cross build --release --target "$TARGET" --bin rez-next --bin rez
+            cross build --locked --release --target "$TARGET" --bin rez-next
           else
-            cargo build --release --target "$TARGET" --bin rez-next --bin rez
+            cargo build --locked --release --target "$TARGET" --bin rez-next
           fi
 
       - name: Prepare archive (Unix)
@@ -132,6 +132,9 @@ jobs:
           BINARY="target/${TARGET}/release/${BINARY_NAME}"
           ARCHIVE="${BINARY_NAME}-${TARGET}.tar.gz"
           REZ_BINARY="target/${TARGET}/release/rez"
+          # Both Cargo binaries share one main and dispatch by executable name.
+          # Preserve both archive entries while paying for a single LTO link.
+          cp "$BINARY" "$REZ_BINARY"
           chmod +x "$BINARY" "$REZ_BINARY"
           tar czf "$ARCHIVE" -C "target/${TARGET}/release" "${BINARY_NAME}" rez
           echo "ASSET=$ARCHIVE" >> "$GITHUB_ENV"
@@ -145,6 +148,7 @@ jobs:
           BINARY="target/${TARGET}/release/${BINARY_NAME}.exe"
           REZ_BINARY="target/${TARGET}/release/rez.exe"
           ARCHIVE="${BINARY_NAME}-${TARGET}.zip"
+          cp "$BINARY" "$REZ_BINARY"
           7z a "$ARCHIVE" "$BINARY" "$REZ_BINARY"
           echo "ASSET=$ARCHIVE" >> "$GITHUB_ENV"
 
@@ -155,15 +159,48 @@ jobs:
           path: ${{ env.ASSET }}
           retention-days: 1
 
+  build-host-sdks:
+    name: Native SDKs (${{ matrix.os }})
+    needs: verify-version
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: vx-org/vx@7e21e86914cc70ad3204a426f43745770d0ba378
+        with:
+          tools: "node@22"
+          cache: ${{ runner.os != 'Windows' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build archives and verify independent consumers
+        run: python scripts/package_sdks.py --check --out dist/portable-sdk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rez-next-host-sdk-${{ matrix.os }}
+          path: |
+            dist/portable-sdk/*.tgz
+            dist/portable-sdk/*.zip
+          if-no-files-found: error
+          retention-days: 1
+
   upload:
     name: Upload Release Assets
-    needs: build
+    needs: [build, build-host-sdks]
     runs-on: ubuntu-26.04
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v8
         with:
           path: artifacts
+          pattern: rez-next-*
 
       - name: List artifacts
         run: find artifacts -type f | sort
@@ -171,7 +208,7 @@ jobs:
       - name: Generate SHA256 checksums
         run: |
           cd artifacts
-          find . -type f \( -name "*.tar.gz" -o -name "*.zip" \) -exec sh -c '
+          find . -type f \( -name "*.tar.gz" -o -name "*.zip" -o -name "*.tgz" \) -exec sh -c '
             for f; do
               hash=$(sha256sum "$f" | cut -d" " -f1)
               name=$(basename "$f")

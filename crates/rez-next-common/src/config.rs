@@ -442,7 +442,13 @@ impl RezCoreConfig {
                 key.strip_prefix("REZ_")
                     .map(|suffix| (suffix.to_ascii_lowercase(), value))
             })
-            .filter(|(suffix, _)| !suffix.is_empty())
+            .filter(|(suffix, _)| {
+                !suffix.is_empty()
+                    && !matches!(
+                        suffix.as_str(),
+                        "next_trusted_python" | "disable_home_config"
+                    )
+            })
             .collect();
 
         for (suffix, raw) in &vars {
@@ -610,7 +616,13 @@ impl RezCoreConfig {
                 key.strip_prefix("REZ_")
                     .map(|suffix| (suffix.to_ascii_lowercase(), value))
             })
-            .filter(|(suffix, _)| !suffix.is_empty())
+            .filter(|(suffix, _)| {
+                !suffix.is_empty()
+                    && !matches!(
+                        suffix.as_str(),
+                        "next_trusted_python" | "disable_home_config"
+                    )
+            })
             .collect();
 
         // Match Rez's presence check, not a truthiness check: even an empty

@@ -37,6 +37,8 @@ pub struct BuildProcess {
     start_time: Option<std::time::Instant>,
     /// Child process (if running)
     child_process: Arc<Mutex<Option<Child>>>,
+    /// Await the worker itself, including task cancellation and panic.
+    worker: Option<tokio::task::JoinHandle<()>>,
 }
 
 /// Build step enumeration
@@ -129,11 +131,18 @@ impl BuildProcess {
             errors: Arc::new(Mutex::new(String::new())),
             start_time: None,
             child_process: Arc::new(Mutex::new(None)),
+            worker: None,
         }
     }
 
     /// Start the build process
     pub async fn start(&mut self) -> Result<(), RezCoreError> {
+        if self.worker.is_some() {
+            return Err(RezCoreError::BuildError(format!(
+                "Build {} has already started",
+                self.build_id
+            )));
+        }
         {
             let mut status = self.status.write().await;
             *status = BuildStatus::Running;
@@ -151,7 +160,7 @@ impl BuildProcess {
         let errors = self.errors.clone();
         let child_process = self.child_process.clone();
 
-        tokio::spawn(async move {
+        self.worker = Some(tokio::spawn(async move {
             let result = Self::run_build_steps(
                 &build_id,
                 &request,
@@ -171,30 +180,38 @@ impl BuildProcess {
             }
 
             let mut status_guard = status.write().await;
-            *status_guard = match result {
-                Ok(_) => BuildStatus::Success,
-                Err(_) => BuildStatus::Failed,
-            };
-        });
+            if *status_guard != BuildStatus::Cancelled {
+                *status_guard = match result {
+                    Ok(_) => BuildStatus::Success,
+                    Err(_) => BuildStatus::Failed,
+                };
+            }
+        }));
 
         Ok(())
     }
 
     /// Wait for the build to complete
     pub async fn wait(&mut self) -> Result<BuildResult, RezCoreError> {
-        // Wait for build to complete
-        loop {
-            let status = {
-                let status_guard = self.status.read().await;
-                status_guard.clone()
-            };
-
-            match status {
-                BuildStatus::Success | BuildStatus::Failed | BuildStatus::Cancelled => break,
-                _ => {
-                    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-                }
+        if let Some(worker) = self.worker.as_mut() {
+            // Borrow the handle until it finishes so dropping a pending wait
+            // does not detach the worker.
+            let completion = worker.await;
+            self.worker = None;
+            if let Err(error) = completion
+                && self.get_status() != BuildStatus::Cancelled
+            {
+                *self.status.write().await = BuildStatus::Failed;
+                self.errors
+                    .lock()
+                    .await
+                    .push_str(&format!("Build worker failed: {error}"));
             }
+        } else if self.get_status() == BuildStatus::Queued {
+            return Err(RezCoreError::BuildError(format!(
+                "Build {} has not started",
+                self.build_id
+            )));
         }
 
         // Collect results
@@ -244,6 +261,9 @@ impl BuildProcess {
         }
 
         // Kill child process if running
+        if let Some(worker) = &self.worker {
+            worker.abort();
+        }
         let mut child_guard = self.child_process.lock().await;
         if let Some(ref mut child) = child_guard.as_mut() {
             let _ = child.kill().await;

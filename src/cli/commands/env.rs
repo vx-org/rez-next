@@ -5,7 +5,7 @@
 
 use clap::Args;
 use rez_next_common::{RezCoreError, SystemInfo, config::RezCoreConfig, error::RezCoreResult};
-use rez_next_context::{ContextConfig, EnvironmentManager, ResolvedContext};
+use rez_next_context::{ContextConfig, ResolvedContext};
 use rez_next_package::{PackageRequirement, Requirement};
 use rez_next_repository::package_repository::spec::resolve_filesystem_paths;
 use rez_next_repository::simple_repository::RepositoryManager;
@@ -250,11 +250,7 @@ fn resolve_environment(
         package_paths.retain(|path| !same_path(path, &local_packages_path));
     }
 
-    let repo_manager = RepositoryManager::from_package_paths(
-        package_paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned()),
-    )?;
+    let repo_manager = RepositoryManager::from_filesystem_paths(&package_paths);
 
     let repo_arc = Arc::new(repo_manager);
 
@@ -263,12 +259,11 @@ fn resolve_environment(
         .iter()
         .chain(&implicit_packages)
         .map(|pr| {
-            let req_str = pr.to_string();
-            req_str
-                .parse::<Requirement>()
-                .unwrap_or_else(|_| Requirement::new(pr.name.clone()))
+            pr.to_string()
+                .parse()
+                .map_err(RezCoreError::RequirementParse)
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     // Run the dependency resolver
     let rt = tokio::runtime::Runtime::new().map_err(RezCoreError::Io)?;
@@ -283,6 +278,12 @@ fn resolve_environment(
     // Build context from resolution result
     let mut context = ResolvedContext::from_requirements(requirements.to_vec());
     context.set_implicit_packages(implicit_packages);
+    let encoded_paths = std::env::join_paths(package_paths)
+        .map_err(|error| RezCoreError::ConfigError(format!("Invalid package paths: {error}")))?;
+    context.metadata.insert(
+        "package_paths".into(),
+        encoded_paths.to_string_lossy().into_owned(),
+    );
     context.config = config;
     context.resolved_packages = resolution
         .result
@@ -375,66 +376,15 @@ fn context_environment(
     context: &ResolvedContext,
     rxt_path: Option<&std::path::Path>,
 ) -> RezCoreResult<RexEnvironment> {
-    let env_manager = EnvironmentManager::new(context.config.clone());
     let mut environment = tokio::runtime::Runtime::new()
         .map_err(RezCoreError::Io)?
-        .block_on(env_manager.generate_rex_environment(&context.resolved_packages))?;
-    if environment.stopped {
-        return Err(RezCoreError::ExecutionError(
-            environment
-                .stop_message
-                .clone()
-                .unwrap_or_else(|| "Package stopped environment activation".to_string()),
-        ));
-    }
+        .block_on(context.get_rex_environment(None))?;
     if let Ok(executable) = std::env::current_exe() {
         prepend_executable_dir(&mut environment.vars, &executable)?;
     }
-    environment.vars.insert(
-        "REZ_USED_REQUEST".to_string(),
-        context
-            .requirements
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(" "),
-    );
-    let resolved = context
-        .resolved_packages
-        .iter()
-        .map(|package| match &package.version {
-            Some(version) => format!("{}-{}", package.name, version.as_str()),
-            None => package.name.clone(),
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    environment
-        .vars
-        .insert("REZ_USED_RESOLVE".to_string(), resolved.clone());
-    environment
-        .vars
-        .insert("REZ_USED_PACKAGES_NAMES".to_string(), resolved);
-    let implicit_packages = context
-        .implicit_packages()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(" ");
-    if !implicit_packages.is_empty() {
-        environment
-            .vars
-            .insert("REZ_USED_IMPLICIT_PACKAGES".to_string(), implicit_packages);
-    }
-    let ephemeral_resolve = context
-        .resolved_ephemerals()
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(" ");
-    if !ephemeral_resolve.is_empty() {
-        environment
-            .vars
-            .insert("REZ_USED_EPH_RESOLVE".to_string(), ephemeral_resolve);
+    // Keep the CLI's --no-implicit environment contract.
+    if context.implicit_packages().is_empty() {
+        environment.vars.remove("REZ_USED_IMPLICIT_PACKAGES");
     }
     if let Some(path) = rxt_path {
         environment.vars.insert(
@@ -950,5 +900,11 @@ mod tests {
             environment.vars.get("REZ_USED_PACKAGES_NAMES"),
             Some(&"tool-1.2.0".to_string())
         );
+
+        context.resolved_packages[0].commands = Some(
+            rez_next_package::deferred_commands::defer_unsupported_build_or_ephemeral("feature"),
+        );
+        let error = context_environment(&context, None).unwrap_err();
+        assert!(error.to_string().contains("feature"));
     }
 }

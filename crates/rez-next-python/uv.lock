@@ -169,7 +169,7 @@ wheels = [
 
 [[package]]
 name = "rez-next"
-version = "0.4.0"
+version = "0.4.4" # x-release-please-version
 source = { editable = "." }
 
 [package.optional-dependencies]

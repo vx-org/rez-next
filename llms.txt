@@ -58,6 +58,15 @@ Use it instead of reproducing repository and solver orchestration. No target is
 inferred by default. See `docs/rust-integration.md` for the support boundary and
 `vx just runtime-test` / `vx just runtime-package-check` for verification.
 
+## Editor and launcher integrations
+
+See [runtime SDKs](docs/runtime-sdks.md) for Rust sessions, Python
+`rez_next.runtime.Session`, native Node.js/TypeScript and C++17.
+Use `vx just sdk-test` for both native clients and the
+[rez-lsp-server provider](examples/rez-lsp-integration/).
+`vx just sdk-package` builds and verifies local native archives.
+For subprocess clients see [the completion protocol](docs/completion-api.md).
+
 ## Release SDK (Rust)
 
 `rez-next-build` drives the release workflow in-process, with a pluggable VCS.

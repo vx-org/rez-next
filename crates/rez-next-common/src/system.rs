@@ -79,6 +79,9 @@ fn detect_platform() -> String {
 
 fn detect_arch() -> String {
     match std::env::consts::ARCH {
+        // platform.machine() names the Windows host, not a Rust target triple.
+        "x86_64" if cfg!(windows) => "AMD64".to_string(),
+        "aarch64" if cfg!(windows) => "ARM64".to_string(),
         "aarch64" => "arm_64".to_string(),
         other => other.to_string(),
     }
@@ -86,17 +89,34 @@ fn detect_arch() -> String {
 
 #[cfg(target_os = "linux")]
 fn detect_os() -> String {
-    std::fs::read_to_string("/etc/os-release")
-        .ok()
-        .and_then(|content| {
-            content.lines().find_map(|line| {
-                line.strip_prefix("PRETTY_NAME=")
-                    .map(|value| value.trim_matches('"'))
-                    .filter(|value| !value.is_empty())
-                    .map(make_safe_version_string)
-            })
+    // Match Rez's distributor-release convention. PRETTY_NAME often includes
+    // punctuation and codenames that are invalid in an implicit request.
+    for (path, id, version) in [
+        ("/etc/lsb-release", "DISTRIB_ID", "DISTRIB_RELEASE"),
+        ("/etc/os-release", "ID", "VERSION_ID"),
+        ("/usr/lib/os-release", "ID", "VERSION_ID"),
+    ] {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && let Some(os) = distribution_version(&text, id, version)
+        {
+            return os;
+        }
+    }
+    "linux".to_owned()
+}
+
+#[cfg(target_os = "linux")]
+fn distribution_version(text: &str, id_key: &str, version_key: &str) -> Option<String> {
+    let field = |key| {
+        text.lines().find_map(|line| {
+            let (name, value) = line.split_once('=')?;
+            let value = value.trim().trim_matches(['"', '\'']);
+            (name.trim() == key && !value.is_empty()).then_some(value)
         })
-        .unwrap_or_else(|| "linux".to_string())
+    };
+    let id = field(id_key)?;
+    let version = field(version_key)?;
+    Some(make_safe_version_string(&format!("{id}-{version}")))
 }
 
 #[cfg(target_os = "windows")]

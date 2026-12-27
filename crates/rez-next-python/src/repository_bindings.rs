@@ -51,6 +51,11 @@ impl PyRepositoryManager {
 
     /// Find all packages matching a name (exact family name lookup).
     fn find_packages(&self, name: &str) -> PyResult<Vec<PyPackage>> {
+        // Empty searches have no family. Never pass an empty component to
+        // the filesystem backend, where it could address the repository root.
+        if name.is_empty() {
+            return Ok(Vec::new());
+        }
         let rt = get_runtime();
         let repo_manager = self.build_repo_manager()?;
 

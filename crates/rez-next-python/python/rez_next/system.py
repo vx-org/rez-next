@@ -92,6 +92,8 @@ class System:
             OS identifier such as ``"windows-10.0.26100.SP0"``,
             ``"Ubuntu-22.04"``, or ``"osx-14.5"``.
         """
+        if self.platform == "windows":
+            return self._detect_os()
         return self._make_safe_version_string(self._native.os or self._detect_os())
 
     @cached_property
@@ -318,13 +320,11 @@ class System:
         """Fallback OS detection when native provides no value."""
         system_name = _stdlib_platform.system().lower()
         if system_name == "windows":
-            try:
-                ver, sp, _, _ = _stdlib_platform.win32_ver()
-                if sp:
-                    return f"windows-{ver}.{sp}"
-                return f"windows-{ver}" if ver else "windows"
-            except Exception:  # noqa: BLE001
-                return "windows"
+            import sys
+
+            version = sys.getwindowsversion()
+            major, minor, build = version.platform_version
+            return f"windows-{major}.{minor}.{build}.SP{version.service_pack_major}"
         elif system_name == "linux":
             return _stdlib_platform.platform(terse=True)
         elif system_name == "darwin":

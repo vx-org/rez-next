@@ -23,6 +23,18 @@
         },
         {
           "type": "generic",
+          "path": "crates/rez-next-python/uv.lock"
+        },
+        {
+          "type": "generic",
+          "path": "sdk/Cargo.lock"
+        },
+        {
+          "type": "generic",
+          "path": "examples/rez-lsp-integration/Cargo.lock"
+        },
+        {
+          "type": "generic",
           "path": "AGENTS.md"
         },
         {

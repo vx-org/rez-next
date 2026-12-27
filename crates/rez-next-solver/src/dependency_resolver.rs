@@ -115,6 +115,7 @@ impl ResolvedPackageInfo {
                     package.name
                 ))
             })?;
+            package.base.get_or_insert_with(|| root.clone());
             let definition =
                 PathBuf::from(package.filepath.as_ref().expect("root requires filepath"));
             let filename = definition
@@ -290,8 +291,7 @@ impl DependencyResolver {
         let mut resolution_state = ResolutionState::new(requirements.clone());
 
         // Perform resolution
-        let result = self
-            .resolve_recursive(&mut resolution_state, include_build_requires)
+        self.resolve_recursive(&mut resolution_state, include_build_requires)
             .await?;
 
         // Check for cyclic dependencies after full resolution
@@ -301,6 +301,8 @@ impl DependencyResolver {
                 cycle.join(" -> ")
             )));
         }
+
+        resolution_state.order_for_activation();
 
         // Calculate statistics
         let resolution_time = start_time.elapsed().as_millis() as u64;
@@ -336,7 +338,7 @@ impl DependencyResolver {
 
         Ok(ResolutionResultWithEphemerals {
             result: DetailedResolutionResult {
-                resolved_packages: result,
+                resolved_packages: resolution_state.resolved_packages,
                 failed_requirements: failed,
                 conflicts: resolution_state.conflicts,
                 stats,
@@ -350,13 +352,11 @@ impl DependencyResolver {
         &mut self,
         state: &mut ResolutionState,
         include_build_requires: bool,
-    ) -> Result<Vec<ResolvedPackageInfo>, RezCoreError> {
+    ) -> Result<(), RezCoreError> {
         // Get next requirement to resolve
         while let Some(requirement) = state.get_next_requirement() {
             // Check if we already have a package that satisfies this requirement
-            if let Some(existing) = state.find_satisfying_package(&requirement) {
-                // Mark this requirement as satisfied
-                state.mark_requirement_satisfied(&requirement, existing.package.name.clone());
+            if state.find_satisfying_package(&requirement).is_some() {
                 continue;
             }
 
@@ -378,11 +378,6 @@ impl DependencyResolver {
                 .resolved_packages
                 .iter()
                 .any(|resolved| resolved.package.name == requirement.name);
-
-            if candidates.is_empty() {
-                state.failed_requirements.push(requirement.clone());
-                continue;
-            }
 
             // Try each candidate
             let mut resolved = false;
@@ -453,7 +448,7 @@ impl DependencyResolver {
             }
         }
 
-        Ok(state.resolved_packages.clone())
+        Ok(())
     }
 
     async fn backtrack_dependency_source(
@@ -463,42 +458,40 @@ impl DependencyResolver {
         include_build_requires: bool,
     ) -> Result<bool, RezCoreError> {
         let target_candidates = self.find_candidate_packages(failed_requirement).await?;
-        let mut exact_sources = Vec::new();
-        let mut incompatible_sources = Vec::new();
-        let mut other_sources = Vec::new();
+        let mut sources = Vec::new();
 
         for resolved in &state.resolved_packages {
             let source = &resolved.package.name;
-            let Some(requirements) = state.package_requirements.get(source) else {
-                continue;
+            let contributes = |requirement: &Requirement, exclusion: bool| {
+                if requirement.name != failed_requirement.name {
+                    return false;
+                }
+                // A nonexistent version can only be fixed by changing the
+                // decision that requested it, not unrelated valid constraints.
+                (!exclusion && requirement == failed_requirement)
+                    || (!target_candidates.is_empty()
+                        && target_candidates.iter().all(|candidate| {
+                            let matches = candidate
+                                .version
+                                .as_ref()
+                                .is_none_or(|version| requirement.is_satisfied_by(version));
+                            matches == exclusion
+                        }))
             };
-            let target_requirements: Vec<_> = requirements
-                .iter()
-                .filter(|requirement| requirement.name == failed_requirement.name)
-                .collect();
-            if target_requirements.is_empty() {
-                continue;
-            }
-
-            if target_requirements.contains(&failed_requirement) {
-                exact_sources.push(source.clone());
-            } else if target_requirements.iter().any(|requirement| {
-                !target_candidates.iter().any(|candidate| {
-                    candidate
-                        .version
-                        .as_ref()
-                        .is_some_and(|version| requirement.is_satisfied_by(version))
-                })
-            }) {
-                incompatible_sources.push(source.clone());
-            } else {
-                other_sources.push(source.clone());
+            if state
+                .package_requirements
+                .get(source)
+                .is_some_and(|requirements| requirements.iter().any(|r| contributes(r, false)))
+                || state
+                    .package_conflict_requirements
+                    .get(source)
+                    .is_some_and(|requirements| requirements.iter().any(|r| contributes(r, true)))
+            {
+                sources.push(source.clone());
             }
         }
 
-        exact_sources.extend(incompatible_sources);
-        exact_sources.extend(other_sources);
-        for source in exact_sources {
+        for source in state.backtrack_order(sources) {
             if self
                 .backtrack_package(state, &source, include_build_requires)
                 .await?
@@ -592,7 +585,7 @@ impl DependencyResolver {
         // Search repositories
         let packages = self
             .repository_manager
-            .find_packages(&requirement.name)
+            .find_candidates(&requirement.name)
             .await?;
 
         // Cache the results
@@ -612,8 +605,17 @@ impl DependencyResolver {
             .iter()
             .filter(|pkg| {
                 if let Some(ref version) = pkg.version {
-                    // Respect allow_prerelease flag
-                    if !self.config.allow_prerelease && version.is_prerelease() {
+                    // Rez treats development labels as ordinary version tokens.
+                    // Keep the stable default for broad queries, but honor pins.
+                    if !self.config.allow_prerelease
+                        && version.is_prerelease()
+                        && !requirement
+                            .version_constraint
+                            .as_ref()
+                            .is_some_and(|constraint| {
+                                Self::requests_prerelease(constraint, version)
+                            })
+                    {
                         return false;
                     }
                     requirement.is_satisfied_by(version)
@@ -627,7 +629,7 @@ impl DependencyResolver {
         // Sort by version: latest first (prefer latest behavior)
         if self.config.prefer_latest {
             candidates.sort_by(|a, b| match (&b.version, &a.version) {
-                (Some(bv), Some(av)) => bv.cmp(av),
+                (Some(bv), Some(av)) => bv.cmp_components(av),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
                 (None, None) => std::cmp::Ordering::Equal,
@@ -635,7 +637,7 @@ impl DependencyResolver {
         } else {
             // oldest first
             candidates.sort_by(|a, b| match (&a.version, &b.version) {
-                (Some(av), Some(bv)) => av.cmp(bv),
+                (Some(av), Some(bv)) => av.cmp_components(bv),
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
                 (None, None) => std::cmp::Ordering::Equal,
@@ -643,6 +645,20 @@ impl DependencyResolver {
         }
 
         candidates
+    }
+
+    fn requests_prerelease(constraint: &VersionConstraint, version: &Version) -> bool {
+        match constraint {
+            VersionConstraint::Exact(pin) | VersionConstraint::Prefix(pin) => {
+                pin.is_prerelease() && constraint.is_satisfied_by(version)
+            }
+            VersionConstraint::Alternative(options) | VersionConstraint::Multiple(options) => {
+                options
+                    .iter()
+                    .any(|option| Self::requests_prerelease(option, version))
+            }
+            _ => false,
+        }
     }
 
     /// Try to resolve using a specific candidate package
@@ -654,7 +670,7 @@ impl DependencyResolver {
         include_build_requires: bool,
     ) -> Result<(ResolvedPackageInfo, Vec<Requirement>, Vec<Requirement>), RezCoreError> {
         // Determine which variant to use (if package has variants)
-        let variant_index = self.select_variant(candidate, state);
+        let variant_index = self.select_variant(candidate, state).await;
         state.variants_evaluated += candidate.variants.len().max(1);
         if !candidate.variants.is_empty() && variant_index.is_none() {
             return Err(RezCoreError::Solver(format!(
@@ -697,72 +713,94 @@ impl DependencyResolver {
     }
 
     /// Select the best variant for a package given current resolution state
-    fn select_variant(&self, package: &Package, state: &ResolutionState) -> Option<usize> {
+    async fn select_variant(
+        &mut self,
+        package: &Package,
+        state: &ResolutionState,
+    ) -> Option<usize> {
         if package.variants.is_empty() {
             return None;
         }
 
-        package
+        let mut variants: Vec<_> = package
             .variants
             .iter()
             .enumerate()
-            .filter(|(_, requirements)| self.variant_is_compatible(requirements, state))
-            .max_by_key(|(index, requirements)| {
-                let positive: Vec<_> = requirements
-                    .iter()
-                    .filter_map(|raw| Self::parse_variant_requirement(raw).ok())
-                    .filter(|(conflict, _)| !conflict)
-                    .map(|(_, requirement)| requirement)
-                    .collect();
-                let resolved_matches = positive
-                    .iter()
-                    .filter(|requirement| {
-                        state.resolved_packages.iter().any(|resolved| {
-                            resolved.package.name == requirement.name
-                                && resolved
-                                    .package
-                                    .version
-                                    .as_ref()
-                                    .is_some_and(|version| requirement.is_satisfied_by(version))
-                        })
-                    })
-                    .count();
-                let shared = positive
-                    .iter()
-                    .filter(|requirement| {
-                        state
-                            .original_requirements
-                            .iter()
-                            .any(|original| original.name == requirement.name)
-                    })
-                    .count();
-                let resolved_version_priority: Vec<_> = positive
-                    .iter()
-                    .filter(|requirement| {
-                        state
-                            .resolved_packages
-                            .iter()
-                            .any(|resolved| resolved.package.name == requirement.name)
-                    })
-                    .map(|requirement| {
-                        (
-                            requirement
-                                .version_constraint
-                                .as_ref()
-                                .and_then(Self::constraint_version_floor),
-                            requirement.name.clone(),
-                        )
-                    })
-                    .collect();
-                (
-                    resolved_matches,
-                    shared,
-                    std::cmp::Reverse(positive.len()),
-                    resolved_version_priority,
-                    std::cmp::Reverse(*index),
-                )
+            .filter(|(index, requirements)| {
+                !state.is_rejected(package, Some(*index))
+                    && self.variant_is_compatible(requirements, state)
             })
-            .map(|(index, _)| index)
+            .collect();
+        variants.sort_by_cached_key(|(index, requirements)| {
+            let positive: Vec<_> = requirements
+                .iter()
+                .filter_map(|raw| Self::parse_variant_requirement(raw).ok())
+                .filter(|(conflict, _)| !conflict)
+                .map(|(_, requirement)| requirement)
+                .collect();
+            let resolved_matches = positive
+                .iter()
+                .filter(|requirement| {
+                    state.resolved_packages.iter().any(|resolved| {
+                        resolved.package.name == requirement.name
+                            && resolved
+                                .package
+                                .version
+                                .as_ref()
+                                .is_some_and(|version| requirement.is_satisfied_by(version))
+                    })
+                })
+                .count();
+            let shared = positive
+                .iter()
+                .filter(|requirement| {
+                    state
+                        .original_requirements
+                        .iter()
+                        .any(|original| original.name == requirement.name)
+                })
+                .count();
+            let version_priority: Vec<_> = positive
+                .iter()
+                .map(|requirement| {
+                    (
+                        requirement
+                            .version_constraint
+                            .as_ref()
+                            .and_then(Self::constraint_version_floor),
+                        requirement.name.clone(),
+                    )
+                })
+                .collect();
+            std::cmp::Reverse((
+                resolved_matches,
+                shared,
+                std::cmp::Reverse(positive.len()),
+                version_priority,
+                std::cmp::Reverse(*index),
+            ))
+        });
+        let preferred = variants.first()?.0;
+        if self.config.strict_mode || variants.len() == 1 {
+            return Some(preferred);
+        }
+        // A best-effort solve never backtracks. Prefer a variant whose direct
+        // dependencies exist, retaining the best partial choice if none do.
+        'variants: for (index, requirements) in variants {
+            for raw in requirements {
+                if let Ok((false, dependency)) = Self::parse_variant_requirement(raw)
+                    && !dependency.weak
+                    && self
+                        .find_candidate_packages(&dependency)
+                        .await
+                        .is_ok_and(|candidates| candidates.is_empty())
+                {
+                    continue 'variants;
+                }
+            }
+            return Some(index);
+        }
+        Some(preferred)
     }
 
     fn constraint_version_floor(constraint: &VersionConstraint) -> Option<Version> {

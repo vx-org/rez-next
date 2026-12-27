@@ -40,10 +40,10 @@
 //! std lock costs nothing here. The assertion below keeps it that way.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use rez_next_common::RezCoreError;
-use rez_next_package::Package;
+use rez_next_package::{Package, PackageHeader};
 
 use super::{FilesystemPackageRepository, PackageRepository as SyncPackageRepository};
 use crate::resources::PackageFamilyResource;
@@ -59,14 +59,23 @@ const _: fn() = || {
     assert_unwind_safe::<AsyncRepositoryAdapter>();
 };
 
+#[derive(Debug)]
+enum FamilyResult {
+    Ready(Vec<Arc<Package>>),
+    Unavailable {
+        error: String,
+        headers: Option<Vec<PackageHeader>>,
+    },
+}
+
+type FamilySlot = Arc<OnceLock<Arc<FamilyResult>>>;
+
 /// Exposes a [`FilesystemPackageRepository`] through the async repository trait.
 #[derive(Debug, Clone)]
 pub struct AsyncRepositoryAdapter {
     inner: Arc<FilesystemPackageRepository>,
-    /// Packages per family, newest first, as returned by [`family_packages`].
-    packages: Arc<RwLock<HashMap<String, Vec<Arc<Package>>>>>,
-    /// Parse failures per family, mirroring `SimpleRepository::package_errors`.
-    errors: Arc<RwLock<HashMap<String, String>>>,
+    /// One initialization per family, including missing and broken definitions.
+    packages: Arc<RwLock<HashMap<String, FamilySlot>>>,
 }
 
 impl AsyncRepositoryAdapter {
@@ -76,7 +85,6 @@ impl AsyncRepositoryAdapter {
         Self {
             inner: Arc::new(repository),
             packages: Arc::new(RwLock::new(HashMap::new())),
-            errors: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -85,76 +93,62 @@ impl AsyncRepositoryAdapter {
         &self.inner
     }
 
-    /// Resolve a family, memoizing the result on both paths.
-    ///
-    /// A family that is absent from the repository is memoized as an empty
-    /// family, so repeated look-ups of a missing package stay cheap rather than
-    /// re-walking the directory each time.
-    ///
-    /// A poisoned lock is recovered rather than skipped. Treating
-    /// `PoisonError` as "no entry" would fall through to the disk read on every
-    /// call, which silently reverts to the pre-memoization behaviour: same
-    /// results, no error, no test failure — just the solver's hot path slowing
-    /// back down. The memo holds already-published immutable snapshots, so
-    /// recovering the guard is safe.
-    async fn packages_for_family(&self, name: &str) -> Result<Vec<Arc<Package>>, RezCoreError> {
-        if let Some(packages) = read_memo(&self.packages, name) {
-            return Ok(packages);
+    fn family_slot(&self, name: &str) -> FamilySlot {
+        if let Some(slot) = self
+            .packages
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+        {
+            return Arc::clone(slot);
         }
-        if let Some(error) = read_memo(&self.errors, name) {
-            return Err(RezCoreError::Repository(error));
+        let mut guard = self.packages.write().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(guard.entry(name.to_owned()).or_default())
+    }
+
+    /// Concurrent requests share the same success or parse error. Waiting on
+    /// another cold lookup happens only in the blocking pool. No lock is held
+    /// across an await or a directory traversal.
+    async fn family(&self, name: &str) -> Result<Arc<FamilyResult>, RezCoreError> {
+        let slot = self.family_slot(name);
+        if let Some(result) = slot.get() {
+            return Ok(Arc::clone(result));
         }
 
         let repository = Arc::clone(&self.inner);
-        let owned_name = name.to_string();
-        let lookup_name = owned_name.clone();
-        let result = tokio::task::spawn_blocking(move || {
-            let family = PackageFamilyResource::new(
-                lookup_name,
-                repository.repository_type().to_string(),
-                repository.location().display().to_string(),
-            );
-            family_packages(&repository, family)
+        let name = name.to_owned();
+        tokio::task::spawn_blocking(move || {
+            slot.get_or_init(|| {
+                let family = PackageFamilyResource::new(
+                    name,
+                    repository.repository_type().to_string(),
+                    repository.location().display().to_string(),
+                );
+                Arc::new(match family_packages(&repository, &family) {
+                    Ok(packages) => FamilyResult::Ready(packages),
+                    Err(error) => FamilyResult::Unavailable {
+                        error: match error {
+                            RezCoreError::Repository(message) => message,
+                            other => other.to_string(),
+                        },
+                        headers: repository.package_headers(&family.name).ok(),
+                    },
+                })
+            })
+            .clone()
         })
         .await
-        .map_err(|e| RezCoreError::Repository(format!("Repository task panicked: {e}")))?;
-
-        match result {
-            Ok(packages) => {
-                insert_memo(&self.packages, owned_name, packages.clone());
-                Ok(packages)
-            }
-            Err(error) => {
-                let message = error.to_string();
-                insert_memo(&self.errors, owned_name, message.clone());
-                Err(RezCoreError::Repository(message))
-            }
-        }
+        .map_err(|e| RezCoreError::Repository(format!("Repository task panicked: {e}")))
     }
-}
-
-/// Read a memo entry, recovering from a poisoned lock.
-fn read_memo<T: Clone>(memo: &RwLock<HashMap<String, T>>, key: &str) -> Option<T> {
-    memo.read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(key)
-        .cloned()
-}
-
-/// Write a memo entry, recovering from a poisoned lock.
-fn insert_memo<T>(memo: &RwLock<HashMap<String, T>>, key: String, value: T) {
-    memo.write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .insert(key, value);
 }
 
 /// Collect the packages of one family, newest first.
 fn family_packages(
     repository: &FilesystemPackageRepository,
-    family: PackageFamilyResource,
+    family: &PackageFamilyResource,
 ) -> Result<Vec<Arc<Package>>, RezCoreError> {
     let mut packages: Vec<Arc<Package>> = repository
-        .iter_packages(&family)?
+        .iter_packages(family)?
         .into_iter()
         .map(|resource| Arc::new(resource.package))
         .collect();
@@ -172,7 +166,27 @@ fn family_packages(
 #[async_trait::async_trait]
 impl AsyncPackageRepository for AsyncRepositoryAdapter {
     async fn find_packages(&self, name: &str) -> Result<Vec<Arc<Package>>, RezCoreError> {
-        self.packages_for_family(name).await
+        match self.family(name).await?.as_ref() {
+            FamilyResult::Ready(packages) => Ok(packages.clone()),
+            FamilyResult::Unavailable { error, .. } => Err(RezCoreError::Repository(error.clone())),
+        }
+    }
+
+    async fn find_headers(&self, name: &str) -> Result<Vec<PackageHeader>, RezCoreError> {
+        match self.family(name).await?.as_ref() {
+            FamilyResult::Ready(packages) => Ok(packages
+                .iter()
+                .map(|p| PackageHeader::from(p.as_ref()))
+                .collect()),
+            FamilyResult::Unavailable {
+                headers: Some(headers),
+                ..
+            } => Ok(headers.clone()),
+            FamilyResult::Unavailable {
+                error,
+                headers: None,
+            } => Err(RezCoreError::Repository(error.clone())),
+        }
     }
 
     async fn get_package(

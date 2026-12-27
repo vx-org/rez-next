@@ -10,7 +10,7 @@ New integrations can use the smaller standalone crate directly:
 
 ```toml
 [dependencies]
-rez-next-runtime = "0.4.4"
+rez-next-runtime = { version = "0.4.4", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
@@ -120,18 +120,40 @@ unsatisfied version produces `Resolve`; no partial environment is returned.
 `with_solver_config` changes preferences while retaining `strict_mode = true`.
 
 The facade supports the package and solver behavior shipped by the `0.4.4` core
-crates. Ephemeral resolution and selective parent-variable policy are not part
-of this embedding API. No parallel dependency solver is introduced.
+crates. Ephemerals use the core solver and are exported through
+`REZ_USED_EPH_RESOLVE`. For a selective parent policy, filter the parent map
+before passing it to the runtime.
 
 The public types and methods in `rez_next_runtime` are the supported embedding
 surface. Patch releases do not intentionally break it. Before 1.0, a required
 breaking change belongs in a minor release with migration guidance.
 
-The exposed context retains its current core behavior: its low-level `validate()`
-does not understand weak/conflict requests, and formatting its
-`PackageRequirement` values does not round-trip operator syntax. Resolution
-validates the original request strings through the strict solver. Preserve
-those strings when re-resolving; `REZ_USED_REQUEST` records them for inspection.
+The low-level context `validate()` does not understand weak/conflict requests.
+Resolution validates the original request strings through the strict solver.
+Preserve those strings when re-resolving. `REZ_USED_REQUEST` records them
+for inspection.
+
+## Long-lived hosts
+
+Use a path dependency on `crates/rez-next-runtime` to test this checkout
+before publication. Library-only hosts can disable default features to
+omit the installation-plan command and Clap from their build. The default
+`cli` feature keeps the existing command available.
+
+Use `let mut session = runtime.session();` once per workspace. Repeated
+`session.resolve(...).await` calls share on-demand repository reads and keep
+their solve state and exported environments separate. Use
+`session.completions().requests("~python-3.", 20).await` for editor queries.
+Call `session.refresh()` when repository contents change. A process that only
+needs a single environment can continue using `runtime.resolve(...)`.
+
+For a trusted development repository, `runtime.with_package_links(true)`
+permits family and version directories that link outside the repository.
+The default bundle policy skips these directories. Installation plans keep
+the strict bundle policy.
+
+See the [host SDK guide](runtime-sdks.md) and
+[language server example](../examples/rez-lsp-integration/) for consumers.
 
 ## SDK verification
 
@@ -142,11 +164,12 @@ vx just runtime-package-check
 vx just runtime-registry-check
 ```
 
-The package check stages and builds the SDK together with its complete core
-dependency closure using Cargo's multi-package support. This permits checking
-unpublished core API changes without pretending those APIs already exist in the
-public registry. The normalized SDK manifest must contain only crates.io
-dependencies, including target-specific dependencies.
+The package check reads Cargo metadata to find the complete local dependency
+graph and stages it in one Cargo invocation. A fresh intermediate directory
+keeps Cargo's temporary registry from reusing an earlier extraction after
+editing the source without changing the version. The check reads the normalized
+manifest from each generated `.crate`, including all target-specific dependency
+tables. Verified archives remain in the configured target's `package` directory.
 
 The separate registry check packages the SDK alone and runs all its external
 contracts from the normalized archive manifest against public dependencies.

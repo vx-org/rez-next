@@ -262,6 +262,7 @@ impl ResolvedContext {
             .generate_rex_environment_with_ephemerals(
                 &self.resolved_packages,
                 &resolved_ephemeral_names,
+                self.metadata.get("package_paths").map(String::as_str),
             )
             .await?;
         self.add_context_environment_metadata(&mut environment.vars);
@@ -315,6 +316,7 @@ impl ResolvedContext {
             "REZ_USED_TIMESTAMP".to_string(),
             self.created_at.to_string(),
         );
+        environment.insert("REZ_USED_REQUESTED_TIMESTAMP".into(), "0".into());
         if let Some(package_paths) = self.metadata.get("package_paths") {
             environment.insert("REZ_USED_PACKAGES_PATH".to_string(), package_paths.clone());
         }

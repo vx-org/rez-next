@@ -41,7 +41,7 @@ pub(super) fn is_bound_set_satisfiable(bs: &BoundSet) -> bool {
                     }
                 }
             },
-            Bound::Lt(v) => match upper {
+            Bound::Lt(v) | Bound::IntervalUpper(v) => match upper {
                 None => upper = Some((v, false)),
                 Some((uv, _)) => {
                     if v <= uv {
@@ -49,7 +49,7 @@ pub(super) fn is_bound_set_satisfiable(bs: &BoundSet) -> bool {
                     }
                 }
             },
-            Bound::Eq(v) => {
+            Bound::Eq(v) | Bound::Bare(v) => {
                 // Equality constraint acts as both lower and upper bound
                 match lower {
                     None => lower = Some((v, true)),
@@ -107,7 +107,13 @@ pub(super) fn bound_sets_intersect(a: &BoundSet, b: &BoundSet) -> bool {
     // Check for obvious impossibilities: Eq(v) and Eq(w) where v != w
     let eq_versions: Vec<&Version> = combined_bounds
         .iter()
-        .filter_map(|b| if let Bound::Eq(v) = b { Some(v) } else { None })
+        .filter_map(|b| {
+            if let Bound::Eq(v) | Bound::Bare(v) = b {
+                Some(v)
+            } else {
+                None
+            }
+        })
         .collect();
     if eq_versions.len() > 1 {
         let first = eq_versions[0];
@@ -125,7 +131,7 @@ pub(super) fn bound_sets_intersect(a: &BoundSet, b: &BoundSet) -> bool {
                 Bound::Ge(w) if *eq_v < w => return false,
                 Bound::Gt(w) if *eq_v <= w => return false,
                 Bound::Le(w) if *eq_v > w => return false,
-                Bound::Lt(w) if *eq_v >= w => return false,
+                Bound::Lt(w) | Bound::IntervalUpper(w) if *eq_v >= w => return false,
                 _ => {}
             }
         }
@@ -163,7 +169,7 @@ pub(super) fn bound_sets_intersect(a: &BoundSet, b: &BoundSet) -> bool {
                     }
                 }
             },
-            Bound::Lt(v) => match upper {
+            Bound::Lt(v) | Bound::IntervalUpper(v) => match upper {
                 None => upper = Some((v, false)),
                 Some((uv, _uinc)) => {
                     if v <= uv {
