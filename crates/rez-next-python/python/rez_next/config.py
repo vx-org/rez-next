@@ -1103,7 +1103,10 @@ def _load_config_py(filepath):
         # The bundled defaults module imports Config relatively. User config
         # files remain standalone scripts, matching upstream Rez.
         g["__package__"] = __package__
-    with open(filepath) as f:
+    # Rez configuration sources are UTF-8 files. Explicitly select the
+    # encoding so Windows code-page defaults cannot reject bundled or user
+    # configuration containing non-ASCII text.
+    with open(filepath, encoding="utf-8") as f:
         try:
             code = compile(f.read(), filepath, "exec")
             exec(code, g)
