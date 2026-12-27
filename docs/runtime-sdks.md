@@ -198,3 +198,21 @@ To exercise a local vx adapter revision, run
 It archives that revision to a temporary directory, replaces its runtime
 dependency with the local checkout in the temporary manifest and runs the
 adapter's own tests. It leaves the adapter checkout and registry unchanged.
+
+## CMake and Maya plug-in builds
+
+The repository includes a small C++17 Maya plug-in example in
+[`examples/maya-plugin-cmake`](../examples/maya-plugin-cmake/). Its
+`package.py` requires CMake and can optionally select a Maya package. A real
+Maya installation is supplied through `MAYA_LOCATION`.
+
+```powershell
+rez-next env --paths $env:REZ_PACKAGES_PATH cmake-3 maya-2024 -- `
+  python examples/maya-plugin-cmake/build.py --maya-location $env:MAYA_LOCATION
+```
+
+The same CMake project has a fake header-only Maya SDK for CI smoke tests.
+Run `vx just maya-plugin-test` to validate configure, compile and platform
+plug-in naming without Autodesk Maya. Replace the example source with the
+Aura View implementation when that source is available, while keeping the
+package and CMake boundary unchanged.

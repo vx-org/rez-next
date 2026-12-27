@@ -87,6 +87,11 @@ sdk-test:
     cargo clippy --manifest-path examples/rez-lsp-integration/Cargo.toml --all-targets --locked -- -D warnings
     cargo test --manifest-path examples/rez-lsp-integration/Cargo.toml --locked
     vx uv run --no-project python scripts/package_sdks.py --debug --check
+    just maya-plugin-test
+
+# Build the CMake Maya plug-in example against its local fake SDK.
+maya-plugin-test:
+    vx uv run --no-project python scripts/test_maya_plugin_cmake.py
 
 # Create native release artifacts and install both into standalone projects.
 sdk-package:
@@ -183,7 +188,7 @@ py-lint:
     vx ruff check crates/rez-next-python/
     # The extension also runs under the supported pre-tomllib interpreters.
     vx ruff check --target-version py39 scripts/release.py tests/scripts/
-    vx ruff check scripts/check_vx_adapter.py scripts/check_bound_python.py scripts/package_sdks.py benchmarks/build_variants.py
+    vx ruff check scripts/check_vx_adapter.py scripts/check_bound_python.py scripts/package_sdks.py scripts/test_maya_plugin_cmake.py benchmarks/build_variants.py
 
 # Run the vx extension script tests (no rez_next install required)
 py-test-scripts:
