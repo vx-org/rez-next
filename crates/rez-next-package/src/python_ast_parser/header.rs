@@ -25,8 +25,8 @@ impl From<&Package> for PackageHeader {
             version: package.version.clone(),
             description: package.description.clone(),
             requires: Some(package.requires.clone()),
-            optional_requires: package.optional_requires.clone(),
-            provides: package.provides.clone(),
+            optional_requires: package.optional_requires(),
+            provides: package.provides(),
         }
     }
 }

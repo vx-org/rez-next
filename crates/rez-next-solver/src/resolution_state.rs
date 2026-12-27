@@ -167,7 +167,7 @@ impl ResolutionState {
         let mut pending: Vec<&str> = self
             .resolved_packages
             .iter()
-            .map(|pkg| pkg.resolution_name.as_str())
+            .map(|pkg| pkg.resolution_name())
             .collect();
         pending.sort_unstable_by_key(|name| {
             (requested.get(name).copied().unwrap_or(usize::MAX), *name)
@@ -197,7 +197,7 @@ impl ResolutionState {
             }
         }
         self.resolved_packages
-            .sort_unstable_by_key(|pkg| order[pkg.resolution_name.as_str()]);
+            .sort_unstable_by_key(|pkg| order[pkg.resolution_name()]);
     }
 
     /// A pinned dependency can require changing its parent first. Trace the
@@ -218,9 +218,9 @@ impl ResolutionState {
         self.resolved_packages
             .iter()
             .rev()
-            .map(|info| &info.resolution_name)
+            .map(|info| info.resolution_name())
             .filter(|name| affected.contains(*name))
-            .cloned()
+            .map(str::to_owned)
             .collect()
     }
 
@@ -271,7 +271,7 @@ impl ResolutionState {
 
     pub(crate) fn remove_resolved_package(&mut self, package_name: &str) {
         self.resolved_packages
-            .retain(|resolved| resolved.resolution_name != package_name);
+            .retain(|resolved| resolved.resolution_name() != package_name);
         self.package_requirements.remove(package_name);
         self.package_conflict_requirements.remove(package_name);
         self.rebuild_after_removal();
@@ -296,7 +296,7 @@ impl ResolutionState {
 
     pub(crate) fn reject_resolution(&mut self, resolved: &ResolvedPackageInfo) {
         self.rejected_resolutions
-            .entry(resolved.resolution_name.clone())
+            .entry(resolved.resolution_name().to_string())
             .or_default()
             .insert(ResolutionDecision {
                 version: resolved.package.version.clone(),
@@ -306,7 +306,7 @@ impl ResolutionState {
 
     pub(crate) fn is_resolution_rejected(&self, resolved: &ResolvedPackageInfo) -> bool {
         self.rejected_resolutions
-            .get(&resolved.resolution_name)
+            .get(resolved.resolution_name())
             .is_some_and(|resolutions| {
                 resolutions.contains(&ResolutionDecision {
                     version: resolved.package.version.clone(),
@@ -375,7 +375,7 @@ impl ResolutionState {
             }
         }
         for resolved in &self.resolved_packages {
-            if let Some(requirements) = self.package_requirements.get(&resolved.resolution_name) {
+            if let Some(requirements) = self.package_requirements.get(resolved.resolution_name()) {
                 for requirement in requirements {
                     queue.push_back(requirement.clone());
                 }
@@ -404,7 +404,7 @@ impl ResolutionState {
         }
 
         self.resolved_packages
-            .retain(|resolved| reachable.contains(&resolved.resolution_name));
+            .retain(|resolved| reachable.contains(resolved.resolution_name()));
         self.package_requirements
             .retain(|package_name, _| reachable.contains(package_name));
         self.package_conflict_requirements
@@ -416,7 +416,7 @@ impl ResolutionState {
         requirement: &Requirement,
     ) -> Option<&ResolvedPackageInfo> {
         self.resolved_packages.iter().find(|pkg| {
-            pkg.resolution_name == requirement.name
+            pkg.resolution_name() == requirement.name
                 && self.check_explicit_conflicts(&pkg.package).is_none()
                 && pkg
                     .package
@@ -475,7 +475,7 @@ impl ResolutionState {
 
     fn package_matches_name(package: &Package, name: &str) -> bool {
         package.name == name
-            || package.provides.iter().any(|provided| {
+            || package.provides().iter().any(|provided| {
                 PackageRequirement::parse(provided)
                     .is_ok_and(|requirement| requirement.name == name)
             })
@@ -485,7 +485,7 @@ impl ResolutionState {
         if let Some(existing) = self
             .resolved_packages
             .iter_mut()
-            .find(|existing| existing.resolution_name == package.resolution_name)
+            .find(|existing| existing.resolution_name() == package.resolution_name())
         {
             *existing = package;
         } else {

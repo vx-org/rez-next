@@ -476,8 +476,8 @@ impl PythonAstParser {
         package.uuid = data.uuid;
         package.authors = data.authors;
         package.requires = data.requires;
-        package.optional_requires = data.optional_requires;
-        package.provides = data.provides;
+        package.set_optional_requires(data.optional_requires);
+        package.set_provides(data.provides);
         package.build_requires = data.build_requires;
         package.private_build_requires = data.private_build_requires;
         package.tools = data.tools;

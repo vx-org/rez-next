@@ -431,10 +431,6 @@ pub struct Package {
     pub authors: Vec<String>,
     /// Package requirements
     pub requires: Vec<String>,
-    /// Requirements considered when the package is already present.
-    pub optional_requires: Vec<String>,
-    /// Virtual package names supplied by this package.
-    pub provides: Vec<String>,
     /// Build requirements
     pub build_requires: Vec<String>,
     /// Private build requirements

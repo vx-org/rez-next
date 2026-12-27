@@ -53,8 +53,8 @@ impl Serialize for Package {
         state.serialize_field("preprocess", &self.preprocess)?;
         state.serialize_field("is_dev_package", &self.is_dev_package)?;
         state.serialize_field("extra_fields", &self.arbitrary_fields())?;
-        state.serialize_field("optional_requires", &self.optional_requires)?;
-        state.serialize_field("provides", &self.provides)?;
+        state.serialize_field("optional_requires", &self.optional_requires())?;
+        state.serialize_field("provides", &self.provides())?;
         state.end()
     }
 }
@@ -240,8 +240,6 @@ impl<'de> Deserialize<'de> for Package {
                     description,
                     authors,
                     requires,
-                    optional_requires,
-                    provides,
                     build_requires,
                     private_build_requires,
                     variants,
@@ -279,6 +277,8 @@ impl<'de> Deserialize<'de> for Package {
                     includes: None,
                 };
                 package.set_arbitrary_fields(extra_fields);
+                package.set_optional_requires(optional_requires);
+                package.set_provides(provides);
                 Ok(package)
             }
 
@@ -572,8 +572,6 @@ impl<'de> Deserialize<'de> for Package {
                     description: description.unwrap_or(None),
                     authors: authors.unwrap_or_default(),
                     requires: requires.unwrap_or_default(),
-                    optional_requires: optional_requires.unwrap_or_default(),
-                    provides: provides.unwrap_or_default(),
                     build_requires: build_requires.unwrap_or_default(),
                     private_build_requires: private_build_requires.unwrap_or_default(),
                     variants: variants.unwrap_or_default(),
@@ -611,6 +609,8 @@ impl<'de> Deserialize<'de> for Package {
                     includes: None,
                 };
                 package.set_arbitrary_fields(extra_fields.unwrap_or_default());
+                package.set_optional_requires(optional_requires.unwrap_or_default());
+                package.set_provides(provides.unwrap_or_default());
                 Ok(package)
             }
         }

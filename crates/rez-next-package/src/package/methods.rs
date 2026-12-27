@@ -14,8 +14,6 @@ impl Package {
             description: None,
             authors: Vec::new(),
             requires: Vec::new(),
-            optional_requires: Vec::new(),
-            provides: Vec::new(),
             build_requires: Vec::new(),
             private_build_requires: Vec::new(),
             variants: Vec::new(),
@@ -140,6 +138,32 @@ impl Package {
     /// Add a requirement
     pub fn add_requirement(&mut self, requirement: String) {
         self.requires.push(requirement);
+    }
+
+    /// Return requirements that constrain an already selected package.
+    ///
+    /// The metadata is stored in the existing package configuration map so
+    /// adding this capability does not change the layout of the public
+    /// `Package` struct or break downstream struct literals.
+    #[must_use]
+    pub fn optional_requires(&self) -> Vec<String> {
+        self.metadata_list(OPTIONAL_REQUIRES_CONFIG_KEY)
+    }
+
+    /// Replace the requirements that constrain an already selected package.
+    pub fn set_optional_requires(&mut self, requirements: Vec<String>) {
+        self.set_metadata_list(OPTIONAL_REQUIRES_CONFIG_KEY, requirements);
+    }
+
+    /// Return the virtual package families supplied by this package.
+    #[must_use]
+    pub fn provides(&self) -> Vec<String> {
+        self.metadata_list(PROVIDES_CONFIG_KEY)
+    }
+
+    /// Replace the virtual package families supplied by this package.
+    pub fn set_provides(&mut self, provides: Vec<String>) {
+        self.set_metadata_list(PROVIDES_CONFIG_KEY, provides);
     }
 
     /// Add a build requirement
@@ -356,8 +380,8 @@ impl Package {
 
         // optional_requires and provides are Rez-compatible metadata lists.
         for (field, values) in [
-            ("optional_requires", &self.optional_requires),
-            ("provides", &self.provides),
+            ("optional_requires", self.optional_requires()),
+            ("provides", self.provides()),
         ] {
             if !values.is_empty() {
                 let values = values
@@ -495,6 +519,22 @@ impl Package {
 }
 
 const ARBITRARY_FIELDS_CONFIG_KEY: &str = "__rez_next_arbitrary_fields";
+const OPTIONAL_REQUIRES_CONFIG_KEY: &str = "__rez_next_optional_requires";
+const PROVIDES_CONFIG_KEY: &str = "__rez_next_provides";
+
+impl Package {
+    fn metadata_list(&self, key: &str) -> Vec<String> {
+        self.config
+            .get(key)
+            .and_then(|value| serde_json::from_str(value).ok())
+            .unwrap_or_default()
+    }
+
+    fn set_metadata_list(&mut self, key: &str, values: Vec<String>) {
+        let encoded = serde_json::to_string(&values).unwrap_or_else(|_| "[]".to_string());
+        self.config.insert(key.to_string(), encoded);
+    }
+}
 
 #[cfg(test)]
 mod tests {

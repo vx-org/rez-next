@@ -325,7 +325,7 @@ impl RepositoryManager {
                 continue;
             }
             for package in self.find_candidates(&family).await? {
-                if package.provides.iter().any(|provided_name| {
+                if package.provides().iter().any(|provided_name| {
                     PackageRequirement::parse(provided_name)
                         .is_ok_and(|requirement| requirement.name == name)
                 }) {
