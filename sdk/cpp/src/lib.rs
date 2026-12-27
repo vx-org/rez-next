@@ -1,8 +1,13 @@
 //! C++17 SDK. CXX owns the generated ABI and allocation boundaries.
 
 use std::error::Error;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use tokio::runtime::{Builder, Runtime};
 
+use rez_next_package::package_cache::{
+    CacheEvent, CacheStatus, PackageCache as PayloadPackageCache, PackageCacheHook, VariantHandle,
+};
 use rez_next_runtime::{RezRuntime, RuntimeSession};
 
 #[cxx::bridge(namespace = "rez_next")]
@@ -51,6 +56,19 @@ mod ffi {
         fn versions(self: &Session, name: &str, prefix: &str, limit: u32) -> Result<Vec<String>>;
         fn complete(self: &Session, prefix: &str, limit: u32) -> Result<Vec<String>>;
         fn resolve(self: &Session, requests: &[String]) -> Result<Resolution>;
+
+        type PackageCache;
+        fn open_package_cache(path: &str, read_only: bool) -> Result<Box<PackageCache>>;
+        fn get_cached_root(self: &PackageCache, handle_json: &str) -> Result<String>;
+        fn add_variant(
+            self: &PackageCache,
+            handle_json: &str,
+            source_root: &str,
+            force: bool,
+        ) -> Result<String>;
+        fn remove_variant(self: &PackageCache, handle_json: &str) -> Result<String>;
+        fn clean(self: &PackageCache, time_limit_secs: u64) -> Result<String>;
+        fn poll_events(self: &PackageCache) -> Vec<String>;
     }
 }
 
@@ -159,5 +177,124 @@ impl Session {
                 .map(|(name, value)| ffi::Variable { name, value })
                 .collect(),
         })
+    }
+}
+
+fn status_code(status: CacheStatus) -> i32 {
+    match status {
+        CacheStatus::NotFound => 0,
+        CacheStatus::Found => 1,
+        CacheStatus::Created => 2,
+        CacheStatus::Copying => 3,
+        CacheStatus::CopyStalled => 4,
+        CacheStatus::Pending => 5,
+        CacheStatus::Removed => 6,
+        CacheStatus::Skipped => 7,
+    }
+}
+
+fn status_name(status: CacheStatus) -> &'static str {
+    match status {
+        CacheStatus::NotFound => "not_found",
+        CacheStatus::Found => "found",
+        CacheStatus::Created => "created",
+        CacheStatus::Copying => "copying",
+        CacheStatus::CopyStalled => "copy_stalled",
+        CacheStatus::Pending => "pending",
+        CacheStatus::Removed => "removed",
+        CacheStatus::Skipped => "skipped",
+    }
+}
+
+fn cache_result(status: CacheStatus, path: Option<std::path::PathBuf>) -> String {
+    serde_json::json!({
+        "status": status_code(status),
+        "statusName": status_name(status),
+        "path": path.map(|value| value.display().to_string()),
+    })
+    .to_string()
+}
+
+fn parse_handle(handle_json: &str) -> Result<VariantHandle, Box<dyn Error>> {
+    Ok(serde_json::from_str(handle_json)?)
+}
+
+struct EventQueue {
+    events: Arc<Mutex<Vec<CacheEvent>>>,
+}
+
+impl PackageCacheHook for EventQueue {
+    fn on_event(&self, event: &CacheEvent) {
+        if let Ok(mut events) = self.events.lock() {
+            events.push(event.clone());
+        }
+    }
+}
+
+/// C++ package-cache bridge. Events are exposed as JSON strings so the CXX ABI
+/// stays additive and a C++ wrapper can dispatch them to `std::function` hooks.
+pub struct PackageCache {
+    inner: PayloadPackageCache,
+    events: Arc<Mutex<Vec<CacheEvent>>>,
+}
+
+fn open_package_cache(path: &str, read_only: bool) -> Result<Box<PackageCache>, Box<dyn Error>> {
+    let inner = if read_only {
+        PayloadPackageCache::new_read_only(Path::new(path))
+    } else {
+        PayloadPackageCache::new(Path::new(path))
+    }?;
+    let events = Arc::new(Mutex::new(Vec::new()));
+    inner.add_hook(Arc::new(EventQueue {
+        events: Arc::clone(&events),
+    }));
+    Ok(Box::new(PackageCache { inner, events }))
+}
+
+impl PackageCache {
+    fn get_cached_root(&self, handle_json: &str) -> Result<String, Box<dyn Error>> {
+        let handle = parse_handle(handle_json)?;
+        let (status, path) = self.inner.get_cached_root(&handle);
+        Ok(cache_result(status, path))
+    }
+
+    fn add_variant(
+        &self,
+        handle_json: &str,
+        source_root: &str,
+        force: bool,
+    ) -> Result<String, Box<dyn Error>> {
+        let handle = parse_handle(handle_json)?;
+        let (status, path) = self
+            .inner
+            .add_variant(&handle, Path::new(source_root), force)?;
+        Ok(cache_result(status, Some(path)))
+    }
+
+    fn remove_variant(&self, handle_json: &str) -> Result<String, Box<dyn Error>> {
+        let handle = parse_handle(handle_json)?;
+        let (status, path) = self.inner.remove_variant(&handle);
+        Ok(cache_result(status, path))
+    }
+
+    fn clean(&self, time_limit_secs: u64) -> Result<String, Box<dyn Error>> {
+        let stats = self
+            .inner
+            .clean((time_limit_secs != 0).then_some(time_limit_secs));
+        Ok(serde_json::json!({
+            "entriesDeleted": stats.entries_deleted,
+            "bytesDeleted": stats.deleted_bytes,
+        })
+        .to_string())
+    }
+
+    fn poll_events(&self) -> Vec<String> {
+        let Ok(mut events) = self.events.lock() else {
+            return Vec::new();
+        };
+        events
+            .drain(..)
+            .filter_map(|event| serde_json::to_string(&event).ok())
+            .collect()
     }
 }

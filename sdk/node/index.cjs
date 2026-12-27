@@ -2,7 +2,7 @@
 
 const { spawn } = require('node:child_process')
 const { resolve } = require('node:path')
-const { NativeSession } = require('./rez_next.node')
+const { NativePackageCache, NativeSession } = require('./rez_next.node')
 
 function strings(values, name) {
   if (!Array.isArray(values) || values.some(item =>
@@ -70,6 +70,134 @@ class Session {
   }
 }
 
+const CACHE_STATUS_NAMES = [
+  'not_found', 'found', 'created', 'copying',
+  'copy_stalled', 'pending', 'removed', 'skipped'
+]
+const CACHE_STATUS_CODES = Object.fromEntries(CACHE_STATUS_NAMES.map((name, code) => [name, code]))
+
+function cacheHandle(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('handle must be an object')
+  }
+  if (typeof value.name !== 'string' || !value.name || value.name.includes('\0')) {
+    throw new TypeError('handle.name must be a non-empty string')
+  }
+  if (value.version !== undefined && value.version !== null &&
+      (typeof value.version !== 'string' || value.version.includes('\0'))) {
+    throw new TypeError('handle.version must be a string or null')
+  }
+  if (value.index !== undefined && value.index !== null &&
+      (!Number.isInteger(value.index) || value.index < 0)) {
+    throw new TypeError('handle.index must be a non-negative integer or null')
+  }
+  if (value.attributes !== undefined &&
+      (value.attributes === null || typeof value.attributes !== 'object' || Array.isArray(value.attributes))) {
+    throw new TypeError('handle.attributes must be an object')
+  }
+  return {
+    name: value.name,
+    version: value.version ?? null,
+    index: value.index ?? null,
+    attributes: value.attributes ?? {}
+  }
+}
+
+function normalizeCacheEvent(event) {
+  const rawStatus = event.status ?? null
+  const status = typeof rawStatus === 'number'
+    ? rawStatus
+    : rawStatus === null ? null : CACHE_STATUS_CODES[rawStatus] ?? null
+  return {
+    operation: event.operation,
+    handle: event.handle ?? null,
+    status,
+    statusName: status === null ? null : CACHE_STATUS_NAMES[status] ?? null,
+    path: event.path ?? null,
+    sourceRoot: event.source_root ?? null,
+    force: Boolean(event.force),
+    entriesDeleted: Number(event.entries_deleted ?? 0),
+    bytesDeleted: Number(event.bytes_deleted ?? 0)
+  }
+}
+
+class PackageCache {
+  #native
+  #hooks = new Map()
+  #nextHook = 1
+
+  constructor(path, { readOnly = false } = {}) {
+    if (typeof path !== 'string' || !path.trim() || path.includes('\0')) {
+      throw new TypeError('path must be a non-empty string')
+    }
+    if (typeof readOnly !== 'boolean') {
+      throw new TypeError('readOnly must be a boolean')
+    }
+    this.#native = new NativePackageCache(resolve(path), readOnly)
+  }
+
+  addHook(callback) {
+    if (typeof callback !== 'function') throw new TypeError('callback must be a function')
+    const id = this.#nextHook++
+    this.#hooks.set(id, callback)
+    return id
+  }
+
+  removeHook(id) {
+    return this.#hooks.delete(id)
+  }
+
+  clearHooks() {
+    this.#hooks.clear()
+  }
+
+  #dispatch() {
+    const events = this.#native.pollEvents()
+    for (const event of events) {
+      const normalized = normalizeCacheEvent(event)
+      for (const callback of this.#hooks.values()) {
+        try {
+          callback(normalized)
+        } catch (_) {
+          // Hooks observe cache operations and cannot change their results.
+        }
+      }
+    }
+  }
+
+  #invoke(method, ...args) {
+    try {
+      return this.#native[method](...args)
+    } finally {
+      this.#dispatch()
+    }
+  }
+
+  getCachedRoot(handle) {
+    return this.#invoke('getCachedRoot', cacheHandle(handle))
+  }
+
+  addVariant(handle, sourceRoot, force = false) {
+    if (typeof sourceRoot !== 'string' || !sourceRoot.trim() || sourceRoot.includes('\0')) {
+      throw new TypeError('sourceRoot must be a non-empty string')
+    }
+    if (typeof force !== 'boolean') throw new TypeError('force must be a boolean')
+    return this.#invoke('addVariant', cacheHandle(handle), resolve(sourceRoot), force)
+  }
+
+  removeVariant(handle) {
+    return this.#invoke('removeVariant', cacheHandle(handle))
+  }
+
+  clean(timeLimitSecs) {
+    if (timeLimitSecs !== undefined &&
+        (!Number.isInteger(timeLimitSecs) || timeLimitSecs < 0)) {
+      throw new RangeError('timeLimitSecs must be a non-negative integer')
+    }
+    return this.#invoke('clean', timeLimitSecs)
+  }
+}
+
 function spawnResolved(resolution, program, args = [], options = {}) {
   const env = { ...resolution.environment }
   if (process.platform === 'win32') {
@@ -89,4 +217,5 @@ function spawnResolved(resolution, program, args = [], options = {}) {
 }
 
 exports.Session = Session
+exports.PackageCache = PackageCache
 exports.spawnResolved = spawnResolved

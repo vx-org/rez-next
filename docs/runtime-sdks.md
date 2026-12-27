@@ -87,9 +87,11 @@ statistics where they apply. Python file-backed `PackageCache` exposes this
 contract through `add_hook(callback)` and returns the same fields as a
 dictionary. Hook failures are isolated from cache results.
 
-The runtime session APIs in Node.js and C++ do not currently manage payload
-caches directly. Their adapters can consume the Rust event shape when payload
-cache operations are added, preserving the existing ABI and JSON boundary.
+Node.js exposes `PackageCache` with `addHook`, `removeHook`, and `clearHooks`.
+C++ exposes `PackageCacheClient` in `rez_next/package_cache.hpp`, with
+`add_hook`, `clear_hooks`, and `flush_events`. Both adapters preserve the Rust
+event shape and keep callback failures outside cache results. C++ receives the
+event as UTF-8 JSON to keep its ABI additive.
 
 ## Start with a local repository
 

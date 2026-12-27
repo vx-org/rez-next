@@ -97,3 +97,25 @@ the regular SDK test lane.
 The same scenarios run through the Python Runtime session, Node.js consumer,
 and C++17 consumer. They remain separate from the timing table so performance
 comparisons continue to measure the same graph.
+
+## Package-cache hook baseline
+
+The SDK consumer check also measures 5 rounds of 1,000 warm
+`getCachedRoot`/`get_cached_root` calls after one seed variant and 50 warm-up
+calls. The event queue is drained after every operation. One Windows x64/MSVC
+debug run produced the following values.
+
+| SDK | Lookup median | Lookup with an empty hook median |
+| --- | ---: | ---: |
+| Node.js 22 | 400.90 µs | 402.67 µs |
+| C++17 | 412.14 µs | 407.59 µs |
+
+Filesystem timestamp updates dominate this small payload fixture. The single
+run shows normal host noise, so the numbers are a reference for regression
+tracking and do not establish a performance improvement from callback
+registration. Re-run the consumer check on the same machine and build profile
+when comparing changes.
+
+```sh
+vx uv run --no-project python scripts/package_sdks.py --debug --check
+```

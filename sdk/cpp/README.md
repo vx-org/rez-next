@@ -58,3 +58,27 @@ Calls block, so schedule them on a worker thread in an editor. Keep one
 session per repository set and call `refresh()` between queries after edits.
 Serialize refresh and destruction with outstanding calls. Only activate trusted
 package definitions.
+
+## Payload package-cache hooks
+
+Include `rez_next/package_cache.hpp` for a C++ callback wrapper over the same
+Rust `CacheEvent` JSON contract used by the Node and Python adapters.
+
+```cpp
+#include <rez_next/package_cache.hpp>
+
+auto cache = rez_next::PackageCacheClient::open("/var/tmp/rez-cache");
+cache.add_hook([](std::string_view event_json) {
+    // Decode operation, status and paths in the host application.
+    std::cerr << event_json << '\n';
+});
+const std::string handle =
+    R"({"name":"python","version":"3.12.0","index":null,"attributes":{}})";
+cache.get_cached_root(handle);
+```
+
+The wrapper dispatches `lookup`, `add`, `remove` and `clean` events after each
+operation. `add_hook` returns a numeric id that can be passed to
+`remove_hook`, while `clear_hooks` removes all callbacks. Hook exceptions are
+isolated from cache results. `flush_events()` drains events when an application
+calls the generated bridge directly.

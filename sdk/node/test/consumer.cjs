@@ -2,9 +2,10 @@
 
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { once } = require('node:events')
-const { Session, spawnResolved } = require('@vx-org/rez-next')
+const { PackageCache, Session, spawnResolved } = require('@vx-org/rez-next')
 
 async function main() {
   const repo = path.resolve('packages')
@@ -84,6 +85,58 @@ async function main() {
     fs.unlinkSync(path.join(broken, 'package.py'))
     fs.rmdirSync(broken)
     fs.rmdirSync(family)
+  }
+
+  const cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rez-next-node-cache-'))
+  const sourceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rez-next-node-source-'))
+  const benchmarkRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rez-next-node-benchmark-'))
+  const benchmarkHookRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rez-next-node-benchmark-hook-'))
+  try {
+    fs.writeFileSync(path.join(sourceRoot, 'payload.txt'), 'payload')
+    const cache = new PackageCache(cacheRoot)
+    const cacheEvents = []
+    const hookId = cache.addHook(event => cacheEvents.push(event))
+    const handle = { name: 'sdk_python', version: '3.11.0', index: null }
+    assert.equal(cache.getCachedRoot(handle).statusName, 'not_found')
+    assert.equal(cache.addVariant(handle, sourceRoot, true).statusName, 'created')
+    assert.equal(cache.removeVariant(handle).statusName, 'removed')
+    assert.equal(cache.clean().entriesDeleted, 1)
+    assert.deepEqual(
+      new Set(cacheEvents.map(event => event.operation)),
+      new Set(['lookup', 'add', 'remove', 'clean'])
+    )
+    assert.equal(cacheEvents.find(event => event.operation === 'add').statusName, 'created')
+    const eventCount = cacheEvents.length
+    const failingHookId = cache.addHook(() => { throw new Error('observer failure') })
+    cache.getCachedRoot(handle)
+    assert.equal(cache.removeHook(failingHookId), true)
+    assert.equal(cache.removeHook(hookId), true)
+    cache.getCachedRoot(handle)
+    assert.equal(cacheEvents.length, eventCount + 1)
+
+    const benchmark = (cacheToMeasure, count = 1000) => {
+      for (let i = 0; i < 50; i++) cacheToMeasure.getCachedRoot(handle)
+      const samples = []
+      for (let round = 0; round < 5; round++) {
+        const start = process.hrtime.bigint()
+        for (let i = 0; i < count; i++) cacheToMeasure.getCachedRoot(handle)
+        samples.push(Number(process.hrtime.bigint() - start) / count / 1000)
+      }
+      samples.sort((a, b) => a - b)
+      return samples[Math.floor(samples.length / 2)]
+    }
+    const benchmarkCache = new PackageCache(benchmarkRoot)
+    benchmarkCache.addVariant(handle, sourceRoot, true)
+    const benchmarkHookCache = new PackageCache(benchmarkHookRoot)
+    benchmarkHookCache.addVariant(handle, sourceRoot, true)
+    benchmarkHookCache.addHook(() => {})
+    console.log(`Node package-cache lookup median ${benchmark(benchmarkCache).toFixed(2)} us`)
+    console.log(`Node package-cache lookup with hook median ${benchmark(benchmarkHookCache).toFixed(2)} us`)
+  } finally {
+    fs.rmSync(cacheRoot, { recursive: true, force: true })
+    fs.rmSync(sourceRoot, { recursive: true, force: true })
+    fs.rmSync(benchmarkRoot, { recursive: true, force: true })
+    fs.rmSync(benchmarkHookRoot, { recursive: true, force: true })
   }
   console.log('Node SDK consumer passed')
 }

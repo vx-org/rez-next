@@ -52,3 +52,26 @@ needed. Only activate trusted repositories and avoid logging environment values.
 trusted absolute program path when executable discovery must be deterministic.
 Windows receives required system variables when missing. The parent process
 environment is unchanged.
+
+## Payload package-cache hooks
+
+`PackageCache` uses the same event fields as the Rust and Python cache APIs.
+Callbacks receive `lookup`, `add`, `remove`, or `clean` events with the variant
+handle, status, paths, force flag and cleanup counters.
+
+```js
+const { PackageCache } = require('@vx-org/rez-next')
+
+const cache = new PackageCache('/var/tmp/rez-cache')
+const hookId = cache.addHook(event => {
+  console.log(event.operation, event.statusName)
+})
+const handle = { name: 'python', version: '3.12.0', index: null }
+cache.getCachedRoot(handle)
+cache.removeHook(hookId)
+```
+
+Hook exceptions are isolated from cache results. `addHook` returns a numeric id
+that can be removed with `removeHook`, and `clearHooks` removes all callbacks.
+The native layer keeps the event schema in Rust and the JavaScript wrapper
+dispatches callbacks synchronously after each cache operation.

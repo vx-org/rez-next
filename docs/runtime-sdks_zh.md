@@ -65,8 +65,10 @@ Rust package 核心提供可序列化的 `CacheEvent` 协议，供 payload cache
 `add_hook(callback)` 暴露这份协议，回调收到的字典字段保持稳定。回调异常会与
 cache 结果隔离。
 
-当前 Node.js 和 C++ runtime session 不直接管理 payload cache。未来增加这类操作时，
-可以继续使用相同的 Rust 事件结构和 JSON 边界，保持现有 ABI 的可扩展性。
+Node.js 现在通过 `PackageCache` 提供 `addHook`、`removeHook` 和 `clearHooks`。
+C++ 通过 `rez_next/package_cache.hpp` 提供 `PackageCacheClient`，包括
+`add_hook`、`clear_hooks` 和 `flush_events`。两个适配层都沿用 Rust 事件结构，
+并把回调异常与 cache 结果隔离。C++ 使用 UTF-8 JSON 传递事件，以保持 ABI 的可扩展性。
 
 ## 试用本地包库
 

@@ -104,6 +104,7 @@ def package_cpp(stage, target, binaries, platform, arch, dest, version):
     (stage / "lib/cmake/RezNext").mkdir(parents=True)
     bridge = target / "cxxbridge"
     shutil.copy2(bridge / "rez-next-cpp/src/lib.rs.h", include / "rez_next/runtime.hpp")
+    shutil.copy2(SDK / "cpp/include/rez_next/package_cache.hpp", include / "rez_next/package_cache.hpp")
     shutil.copy2(bridge / "rust/cxx.h", include / "rust")
     library = "rez_next_cpp.lib" if platform == "win32" else "librez_next_cpp.a"
     shutil.copy2(binaries / library, stage / "lib")
@@ -182,6 +183,7 @@ def check_packages(directory, node, cpp):
         "build",
         "-C",
         "Release",
+        "--verbose",
         "--output-on-failure",
         cwd=consumer,
     )
