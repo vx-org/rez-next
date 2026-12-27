@@ -48,9 +48,9 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "async-trait"
-version = "0.1.92"
+version = "0.1.95"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82f6aeea286b8eb4dd3431a1be1b59d290ace00f5bfd8e2a159bc2a05e2c1667"
+checksum = "1e479a42d1e9018dfd6bc42c7c719078ec5a9f697a53520cbdf076569af6fcf9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1101,9 +1101,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.109"
+version = "1.0.112"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
+checksum = "98498feb02bb59e43915480cf71e8e2f2fa2e787c29705f563aab7b4a7916263"
 dependencies = [
  "unicode-ident",
 ]
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-config"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "dirs 7.0.0",
  "once_cell",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-context"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "base64",
  "chrono",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-package"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "base64",
  "bincode",
@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-repository"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ahash",
  "async-trait",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-rex"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "regex",
  "rez-next-common",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-runtime"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "async-trait",
  "rez-next-common",
@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-solver"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "dashmap 6.2.1",
  "futures",
@@ -1380,7 +1380,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-version"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "ahash",
  "once_cell",
