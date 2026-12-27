@@ -56,7 +56,7 @@ jobs:
         os: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:macos')) && '["ubuntu-22.04","windows-2022","macos-15"]' || '["ubuntu-22.04","windows-2022"]') }}
     steps:
       - uses: actions/checkout@v7
-      - uses: vx-org/vx@7e21e86914cc70ad3204a426f43745770d0ba378
+      - uses: vx-org/vx@893ff96dedaa5f2679d8e7f0ac9650dcb0b59638
         with:
           tools: "just"
           cache: ${{ matrix.os != 'windows-2022' }}
