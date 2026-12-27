@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -21,6 +23,43 @@ def run(*args, cwd=ROOT):
 
 def output(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
+
+
+def resolve_host_executable(name: str) -> str:
+    """Find a host integration executable with a useful Windows fallback."""
+    override = os.environ.get(f"REZ_NEXT_{name.upper()}_PATH")
+    if override:
+        candidate = Path(override)
+        if candidate.is_file():
+            return str(candidate)
+        raise RuntimeError(f"{name} override does not point to a file: {candidate}")
+
+    found = shutil.which(name)
+    if found:
+        return found
+
+    if sys.platform == "win32":
+        roots = []
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            roots.append(Path(local_app_data) / "Microsoft" / "WinGet" / "Packages")
+        roots.extend(
+            [
+                Path("C:/Program Files/CMake/bin"),
+                Path("C:/Program Files (x86)/CMake/bin"),
+            ]
+        )
+        for root in roots:
+            if not root.exists():
+                continue
+            matches = sorted(root.rglob(f"{name}.exe"), reverse=True)
+            if matches:
+                return str(matches[0])
+
+    raise RuntimeError(
+        f"{name} is required for the C++ SDK consumer check. Install CMake/CTest "
+        f"or set REZ_NEXT_{name.upper()}_PATH."
+    )
 
 
 def npm(*args, cwd):
@@ -111,8 +150,10 @@ def check_packages(directory, node, cpp):
     shutil.copy2(SDK / "node/test/consumer.cjs", consumer)
     npm("install", "--ignore-scripts", "--no-audit", "--no-fund", node, cwd=consumer)
     run("vx", "node@22", "consumer.cjs", cwd=consumer)
+    cmake = resolve_host_executable("cmake")
+    ctest = resolve_host_executable("ctest")
     run(
-        "cmake",
+        cmake,
         "-S",
         SDK / "cpp/test",
         "-B",
@@ -121,9 +162,9 @@ def check_packages(directory, node, cpp):
         f"-DCMAKE_PREFIX_PATH={(consumer / 'prefix').as_posix()}",
         cwd=consumer,
     )
-    run("cmake", "--build", "build", "--config", "Release", cwd=consumer)
+    run(cmake, "--build", "build", "--config", "Release", cwd=consumer)
     run(
-        "ctest",
+        ctest,
         "--test-dir",
         "build",
         "-C",
