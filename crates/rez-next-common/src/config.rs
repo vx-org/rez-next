@@ -203,12 +203,12 @@ impl RezCoreConfig {
     pub fn package_search_paths(&self) -> Vec<String> {
         let mut paths = self.packages_path.clone();
         for path in self
-            .local_package_paths()
-            .into_iter()
-            .chain(self.release_package_paths())
+            .local_packages_paths
+            .iter()
+            .chain(self.release_packages_paths.iter())
         {
-            if !paths.contains(&path) {
-                paths.push(path);
+            if !paths.contains(path) {
+                paths.push(path.clone());
             }
         }
         paths
