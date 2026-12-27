@@ -103,15 +103,46 @@ pub fn parse_env_var(arg: &str) -> RezCoreResult<(String, String)> {
 /// ```
 pub fn split_package_paths(paths_str: &str) -> Vec<PathBuf> {
     #[cfg(windows)]
-    const PATH_LIST_SEP: char = ';';
+    let entries = split_windows_package_paths(paths_str);
     #[cfg(not(windows))]
-    const PATH_LIST_SEP: char = ':';
+    let entries = paths_str.split(':').map(str::to_owned).collect::<Vec<_>>();
 
-    paths_str
-        .split(PATH_LIST_SEP)
-        .map(|p| PathBuf::from(p.trim()))
+    entries
+        .into_iter()
+        .map(|p| {
+            #[cfg(windows)]
+            {
+                PathBuf::from(normalize_git_bash_path(p.trim()))
+            }
+            #[cfg(not(windows))]
+            {
+                PathBuf::from(p.trim())
+            }
+        })
         .filter(|p| !p.as_os_str().is_empty())
         .collect()
+}
+
+#[cfg(windows)]
+fn split_windows_package_paths(paths_str: &str) -> Vec<String> {
+    let mut entries = Vec::new();
+    let mut current = String::new();
+    for ch in paths_str.chars() {
+        let trimmed = current.trim();
+        let drive_colon =
+            ch == ':' && trimmed.len() == 1 && trimmed.as_bytes()[0].is_ascii_alphabetic();
+        if ch == ';' || (ch == ':' && !drive_colon) {
+            if !current.trim().is_empty() {
+                entries.push(std::mem::take(&mut current));
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+    if !current.trim().is_empty() {
+        entries.push(current);
+    }
+    entries
 }
 
 /// Expand `~` at the start of a path string to the user's home directory.
@@ -126,6 +157,11 @@ pub fn split_package_paths(paths_str: &str) -> Vec<PathBuf> {
 /// // When HOME/USERPROFILE is set, "~/foo" is expanded.
 /// ```
 pub fn expand_home_path(p: &str) -> PathBuf {
+    #[cfg(windows)]
+    let p = normalize_git_bash_path(p);
+    #[cfg(not(windows))]
+    let p = p.to_string();
+
     if p == "~" {
         if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
             return PathBuf::from(home);
@@ -136,6 +172,35 @@ pub fn expand_home_path(p: &str) -> PathBuf {
         return PathBuf::from(home).join(rest);
     }
     PathBuf::from(p)
+}
+
+#[cfg(windows)]
+fn normalize_git_bash_path(path: &str) -> String {
+    let convert = |drive: &str, rest: &str| {
+        let drive = drive.to_ascii_uppercase();
+        if rest.is_empty() {
+            format!("{drive}:/")
+        } else {
+            format!("{drive}:/{rest}")
+        }
+    };
+
+    if let Some(rest) = path.strip_prefix("/cygdrive/") {
+        let mut chars = rest.chars();
+        if let Some(drive) = chars.next()
+            && drive.is_ascii_alphabetic()
+            && chars.next() == Some('/')
+        {
+            return convert(&drive.to_string(), chars.as_str());
+        }
+    }
+
+    let bytes = path.as_bytes();
+    if bytes.len() >= 3 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes[2] == b'/' {
+        return convert(&path[1..2], &path[3..]);
+    }
+
+    path.to_string()
 }
 
 /// Expand `~` at the start of a path string and return a [`String`].
@@ -318,6 +383,15 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn test_split_package_paths_git_bash_drive_paths() {
+        let result = split_package_paths("/c/packages:/d/local/packages");
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0], std::path::PathBuf::from("C:/packages"));
+        assert_eq!(result[1], std::path::PathBuf::from("D:/local/packages"));
+    }
+
+    #[test]
     #[cfg(not(windows))]
     fn test_split_package_paths_unix_colon_separator() {
         let result = split_package_paths("/opt/rez/packages:/home/user/packages");
@@ -421,6 +495,19 @@ mod tests {
         let p = expand_home_path("~/mypackages");
         let last = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
         assert_eq!(last, "mypackages");
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_expand_home_path_git_bash_drive() {
+        assert_eq!(
+            expand_home_path("/c/studio/packages"),
+            std::path::PathBuf::from("C:/studio/packages")
+        );
+        assert_eq!(
+            expand_home_path("/cygdrive/d/archive"),
+            std::path::PathBuf::from("D:/archive")
+        );
     }
 
     #[test]
