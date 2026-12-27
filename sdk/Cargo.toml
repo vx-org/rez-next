@@ -10,6 +10,7 @@ repository = "https://github.com/vx-org/rez-next"
 
 [workspace.dependencies]
 rez-next-runtime = { path = "../crates/rez-next-runtime", default-features = false }
+rez-next-package = { path = "../crates/rez-next-package", default-features = false }
 serde_json = "1.0"
 tokio = { version = "1", features = ["rt"] }
 

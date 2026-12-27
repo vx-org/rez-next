@@ -39,8 +39,8 @@ cache.clear_hooks()
 The event fields are `operation`, `handle`, `status`, `status_name`, `path`,
 `source_root`, `force`, `entries_deleted`, and `bytes_deleted`. Hook failures
 are ignored by the cache operation, so telemetry cannot change cache results.
-The Rust core exposes the same serializable `CacheEvent` structure for future
-language adapters.
+The Rust core exposes the same serializable `CacheEvent` structure used by the
+Node and C++ SDK adapters.
 
 ## Architecture
 

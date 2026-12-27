@@ -46,7 +46,7 @@ cache.clear_hooks()
 事件字段包括 `operation`、`handle`、`status`、`status_name`、`path`、
 `source_root`、`force`、`entries_deleted` 和 `bytes_deleted`。回调异常会被
 cache 忽略，因此遥测逻辑不会改变 cache 的结果。Rust 核心提供可序列化的
-`CacheEvent` 结构，后续 Node 和 C++ 适配层可以直接复用同一份事件协议。
+`CacheEvent` 结构，Node 和 C++ 适配层直接复用同一份事件协议。
 
 ## 示例
 

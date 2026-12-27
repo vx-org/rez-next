@@ -12,6 +12,7 @@ crate-type = ["staticlib"]
 [dependencies]
 cxx = "1.0"
 rez-next-runtime.workspace = true
+rez-next-package.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 

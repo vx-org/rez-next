@@ -248,6 +248,7 @@ pub struct VariantHandle {
     pub index: Option<usize>,
 
     /// Additional qualifying attributes (e.g., build system, architecture)
+    #[serde(default)]
     pub attributes: std::collections::HashMap<String, String>,
 }
 

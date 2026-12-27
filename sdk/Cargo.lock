@@ -1231,6 +1231,7 @@ version = "0.1.0"
 dependencies = [
  "cxx",
  "cxx-build",
+ "rez-next-package",
  "rez-next-runtime",
  "serde_json",
  "tokio",
@@ -1243,6 +1244,7 @@ dependencies = [
  "napi",
  "napi-build",
  "napi-derive",
+ "rez-next-package",
  "rez-next-runtime",
  "serde_json",
 ]
