@@ -25,7 +25,9 @@ async function run(repo, program) {
 `packages(prefix, limit)` returns grouped metadata. `versions(name, prefix, limit)`
 returns unique versions in Rez order. `complete(prefix, limit)` preserves
 request operators. All three default to at most 100 results. `resolve(requests)`
-returns a complete environment and selected package roots and tools. Await all
+returns a complete environment and selected package roots, tools and extensible
+`metadata`. Built-in keys include `optional_requires` and `provides`, while
+custom JSON-compatible package attributes keep their value types. Await all
 four methods and handle rejections. An unknown family yields empty completions
 and rejects a required resolution.
 

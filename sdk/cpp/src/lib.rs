@@ -30,6 +30,7 @@ mod ffi {
         version: String,
         root: String,
         tools: Vec<String>,
+        metadata: Vec<Variable>,
     }
 
     struct Resolution {
@@ -141,6 +142,15 @@ impl Session {
                     version: p.version.unwrap_or_default(),
                     root: p.root.unwrap_or_default(),
                     tools: p.tools,
+                    metadata: p
+                        .metadata
+                        .into_iter()
+                        .map(|(name, value)| ffi::Variable {
+                            name,
+                            value: serde_json::to_string(&value)
+                                .unwrap_or_else(|_| "null".to_string()),
+                        })
+                        .collect(),
                 })
                 .collect(),
             environment: resolved

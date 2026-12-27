@@ -127,6 +127,7 @@ def fixture(repo):
             "1.0",
             """requires = ["sdk_python-3"]
 optional_requires = ["sdk_optional_tool-1"]
+studio_channel = "stable"
 tools = ["sdk_tool"]
 def commands():
     env.SDK_ROOT = "{root}"

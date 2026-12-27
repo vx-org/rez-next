@@ -12,6 +12,7 @@ class ResolvedPackage(TypedDict):
     version: str | None
     root: str | None
     tools: list[str]
+    metadata: dict[str, object]
 
 class Resolution(TypedDict):
     packages: list[ResolvedPackage]

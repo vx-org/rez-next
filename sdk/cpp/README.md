@@ -43,7 +43,8 @@ Treat resolved variables as potentially sensitive.
 
 Use `packages(prefix, limit)`, `versions(family, prefix, limit)` and
 `complete(request, limit)` for editor queries. `resolve(requests)` returns
-selected packages, exported tools and an environment vector. Missing optional
+selected packages, exported tools, JSON-encoded extensible metadata and an
+environment vector. Missing optional
 version and root fields are empty strings. `has_description` distinguishes a
 missing package description. An unsatisfied required request throws
 `rust::Error`. Results own their strings. The session and vectors release their

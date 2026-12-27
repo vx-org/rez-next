@@ -1232,6 +1232,7 @@ dependencies = [
  "cxx",
  "cxx-build",
  "rez-next-runtime",
+ "serde_json",
  "tokio",
 ]
 

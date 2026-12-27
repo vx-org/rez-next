@@ -62,6 +62,22 @@ version = "3.11.8"
 provides = ["python_runtime"]
 ```
 
+## Extensible resolved metadata
+
+Resolved SDK packages expose a `metadata` object or map. It contains custom
+package attributes and built-in compatibility lists such as
+`optional_requires` and `provides`. New package attributes can travel through
+the same interface without adding a new field to every language binding.
+
+```python
+name = "studio_python"
+version = "3.11.8"
+studio_channel = "stable"
+```
+
+Python and Node.js preserve JSON value types. The C++17 ABI exposes metadata
+entries as UTF-8 JSON strings so the ABI remains small and additive.
+
 ## Start with a local repository
 
 The paths passed to the SDK are existing filesystem directories in priority
@@ -105,7 +121,7 @@ and [Rust integration guide](rust-integration.md).
 | List family metadata | `session.completions().packages(prefix, limit).await` | `packages(prefix, limit)` |
 | List newest versions first | `session.completions().versions(name, prefix, limit).await` | `versions(name, prefix, limit)` |
 | Complete a typed dependency | `session.completions().requests(prefix, limit).await` | `complete(prefix, limit)` |
-| Select packages and environment | `session.resolve(requests).await?.into_snapshot()` | `resolve(requests)` |
+| Select packages, metadata and environment | `session.resolve(requests).await?.into_snapshot()` | `resolve(requests)` |
 | Invalidate cached lookups | `session.refresh()` | `refresh()` |
 
 Python and Node default to 100 results. Zero returns no results. The family

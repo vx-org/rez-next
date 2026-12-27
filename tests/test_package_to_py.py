@@ -42,6 +42,34 @@ class TestToDict:
         assert len(d["build_requires"]) == 1
         assert len(d["tools"]) == 1
 
+    def test_extensible_metadata_and_rez_metadata_lists(self):
+        pkg = rez.Package("metadata_package")
+        pkg.optional_requires = ["arnold-7"]
+        pkg.provides = ["studio_python"]
+        pkg.set_metadata("studio_channel", {"name": "stable", "priority": 2})
+
+        assert pkg.optional_requires == ["arnold-7"]
+        assert pkg.provides == ["studio_python"]
+        assert pkg.get_metadata("studio_channel") == {"name": "stable", "priority": 2}
+        assert set(pkg.metadata_keys()) == {
+            "optional_requires",
+            "provides",
+            "studio_channel",
+        }
+        assert pkg.to_dict()["provides"] == ["studio_python"]
+
+    def test_from_dict_keeps_builtin_metadata_when_config_is_present(self):
+        pkg = rez.Package.from_dict(
+            {
+                "name": "metadata_package",
+                "config": {"studio_mode": "stable"},
+                "optional_requires": ["arnold-7"],
+                "provides": ["studio_python"],
+            }
+        )
+        assert pkg.optional_requires == ["arnold-7"]
+        assert pkg.provides == ["studio_python"]
+
 
 class TestToPackagePy:
     """Test PyPackage.to_package_py() method."""
