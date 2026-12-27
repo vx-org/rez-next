@@ -224,6 +224,9 @@ pub struct PackageCache {
 
     /// Configuration
     config: CacheConfig,
+
+    /// Whether this cache may mutate the filesystem.
+    read_only: bool,
 }
 
 /// Configuration for package cache behavior.
@@ -276,6 +279,21 @@ impl PackageCache {
         Ok(Self {
             root,
             config: CacheConfig::default(),
+            read_only: false,
+        })
+    }
+
+    /// Open an existing cache without creating internal directories or
+    /// changing cache files during lookups.
+    pub fn new_read_only<P: AsRef<Path>>(path: P) -> Result<Self, PackageCacheError> {
+        let root = path.as_ref().to_path_buf();
+        if !root.is_dir() {
+            return Err(PackageCacheError::NotADirectory(root));
+        }
+        Ok(Self {
+            root,
+            config: CacheConfig::default(),
+            read_only: true,
         })
     }
 
@@ -287,6 +305,31 @@ impl PackageCache {
         let mut cache = Self::new(path)?;
         cache.config = config;
         Ok(cache)
+    }
+
+    /// Return a cache configured to avoid filesystem mutations.
+    #[must_use]
+    pub fn with_read_only(mut self, read_only: bool) -> Self {
+        self.set_read_only(read_only);
+        self
+    }
+
+    /// Whether this cache is operating in read-only mode.
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// Switch read-only mode. Switching back to writable mode initializes the
+    /// internal cache directories before the next mutation.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+        if !read_only {
+            let sys_dir = self.root.join(".sys");
+            let _ = fs::create_dir_all(sys_dir.join("pending"));
+            let _ = fs::create_dir_all(sys_dir.join("to_delete"));
+            let _ = fs::create_dir_all(sys_dir.join("log"));
+        }
     }
 
     /// Get the root path of the cache.
@@ -380,8 +423,10 @@ impl PackageCache {
                         return (CacheStatus::Copying, Some(payload_path));
                     }
 
-                    // Update last accessed time
-                    let _ = Self::update_access_time(&json_path);
+                    // Shared readers must not mutate cache metadata.
+                    if !self.read_only {
+                        let _ = Self::update_access_time(&json_path);
+                    }
 
                     return (CacheStatus::Found, Some(payload_path));
                 }
@@ -410,6 +455,10 @@ impl PackageCache {
         source_root: &Path,
         force: bool,
     ) -> Result<(CacheStatus, PathBuf), PackageCacheError> {
+        if self.read_only {
+            return Ok((CacheStatus::Skipped, self.hash_path(handle)));
+        }
+
         if !source_root.is_dir() {
             return Err(PackageCacheError::VariantRootNotOnDisk(
                 source_root.display().to_string(),
@@ -486,6 +535,10 @@ impl PackageCache {
     /// Moves the payload to the to_delete directory; actual deletion
     /// happens during `clean()`.
     pub fn remove_variant(&self, handle: &VariantHandle) -> (CacheStatus, Option<PathBuf>) {
+        if self.read_only {
+            return (CacheStatus::Skipped, self.get_cached_root(handle).1);
+        }
+
         let (status, cached_path) = self.get_cached_root(handle);
 
         match status {
@@ -592,6 +645,10 @@ impl PackageCache {
     ///
     /// * `time_limit_secs` - Optional time limit for cleaning operation
     pub fn clean(&self, time_limit_secs: Option<u64>) -> CleanStats {
+        if self.read_only {
+            return CleanStats::default();
+        }
+
         let start = SystemTime::now();
         let mut stats = CleanStats::default();
 
@@ -1019,5 +1076,23 @@ mod tests {
         let stats = CleanStats::default();
         assert_eq!(stats.entries_deleted, 0);
         assert_eq!(stats.deleted_bytes, 0);
+    }
+
+    #[test]
+    fn test_read_only_cache_does_not_mutate_filesystem() {
+        let cache_root = TempDir::new().unwrap();
+        let source_root = TempDir::new().unwrap();
+        fs::write(source_root.path().join("payload.txt"), "payload").unwrap();
+        let handle = make_handle("python", Some("3.12"));
+        let cache = PackageCache::new_read_only(cache_root.path()).unwrap();
+
+        let (status, path) = cache
+            .add_variant(&handle, source_root.path(), false)
+            .unwrap();
+        assert_eq!(status, CacheStatus::Skipped);
+        assert!(!path.exists());
+        assert_eq!(cache.remove_variant(&handle).0, CacheStatus::Skipped);
+        assert_eq!(cache.clean(None).entries_deleted, 0);
+        assert_eq!(cache_root.path().read_dir().unwrap().count(), 0);
     }
 }
