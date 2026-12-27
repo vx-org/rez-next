@@ -15,6 +15,10 @@ properties and also appear through the metadata interface. Values are kept as
 native Python JSON-compatible objects, so a package can add structured metadata
 without requiring a new binding method for every field.
 
+`rez_next.package_cache.PackageCache(path, read_only=True)` opens an existing
+payload cache for shared reads. Read-only lookups do not update access metadata,
+create payload directories, remove entries or create cache control directories.
+
 ## Architecture
 
 ```

@@ -157,10 +157,10 @@ class PackageCache(InMemoryCache):
     a cache path is provided.
     """
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, read_only=False):
         super().__init__()
         self._path = path
-        self._native = _NativePackageCache(path) if path else None
+        self._native = _NativePackageCache(path, read_only) if path else None
 
     # ── Convenience constructors ────────────────────────────────────
 
@@ -170,9 +170,9 @@ class PackageCache(InMemoryCache):
         return cls()
 
     @classmethod
-    def new_file_based(cls, path):
+    def new_file_based(cls, path, read_only=False):
         """Create a new file-based PackageCache."""
-        return cls(path)
+        return cls(path, read_only=read_only)
 
     # ── Native-like API (delegates to Rust for file-based ops) ──────
 
@@ -181,6 +181,16 @@ class PackageCache(InMemoryCache):
         if self._native:
             return self._native.get_root()
         return self._path or ""
+
+    @property
+    def read_only(self):
+        """Whether the native cache is opened for shared read-only access."""
+        return bool(self._native and self._native.read_only)
+
+    @read_only.setter
+    def read_only(self, value):
+        if self._native:
+            self._native.read_only = bool(value)
 
     def add_variant(self, handle, source_root, force=False):
         """Add a variant's payload to the cache.

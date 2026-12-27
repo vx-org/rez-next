@@ -276,10 +276,26 @@ impl PyPackageCache {
     /// Args:
     ///     path: Root directory for the cache
     #[new]
-    fn new(path: String) -> PyResult<Self> {
-        let cache = PackageCache::new(&path)
-            .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
+    #[pyo3(signature = (path, read_only=false))]
+    fn new(path: String, read_only: bool) -> PyResult<Self> {
+        let cache = if read_only {
+            PackageCache::new_read_only(&path)
+        } else {
+            PackageCache::new(&path)
+        }
+        .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
         Ok(Self { inner: cache })
+    }
+
+    /// Whether this cache may mutate its directory.
+    #[getter]
+    fn read_only(&self) -> bool {
+        self.inner.is_read_only()
+    }
+
+    #[setter]
+    fn set_read_only(&mut self, value: bool) {
+        self.inner.set_read_only(value);
     }
 
     /// Get the root path of the cache.

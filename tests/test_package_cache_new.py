@@ -87,5 +87,24 @@ def test_windows_case_insensitivity():
             assert True
 
 
+def test_read_only_cache_does_not_create_or_remove_payloads():
+    """Shared cache readers must not mutate cache contents."""
+    from rez_next.package_cache import PackageCache, VariantHandle, VARIANT_SKIPPED
+
+    with tempfile.TemporaryDirectory() as cache_dir, tempfile.TemporaryDirectory() as source_dir:
+        source = os.path.join(source_dir, "payload.txt")
+        with open(source, "w", encoding="utf-8") as stream:
+            stream.write("payload")
+
+        cache = PackageCache(cache_dir, read_only=True)
+        assert cache.read_only is True
+        status, cached_path = cache.add_variant(
+            VariantHandle("python", "3.12", None), source_dir
+        )
+        assert status == VARIANT_SKIPPED
+        assert not os.path.exists(cached_path)
+        assert os.listdir(cache_dir) == []
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

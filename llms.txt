@@ -63,6 +63,8 @@ family aliases through `provides`.
 Resolved SDK package snapshots expose extensible JSON-compatible `metadata`
 with the same built-in keys. Python packages also provide
 `metadata_keys()`, `get_metadata()` and `set_metadata()`.
+`rez_next.package_cache.PackageCache(path, read_only=True)` supports shared
+read-only payload-cache consumers without mutating cache files.
 
 ## Editor and launcher integrations
 
