@@ -14,6 +14,8 @@ pub struct PackageHeader {
     pub description: Option<String>,
     /// Static requirements, or `None` when a Python function computes them.
     pub requires: Option<Vec<String>>,
+    pub optional_requires: Vec<String>,
+    pub provides: Vec<String>,
 }
 
 impl From<&Package> for PackageHeader {
@@ -23,6 +25,8 @@ impl From<&Package> for PackageHeader {
             version: package.version.clone(),
             description: package.description.clone(),
             requires: Some(package.requires.clone()),
+            optional_requires: package.optional_requires.clone(),
+            provides: package.provides.clone(),
         }
     }
 }

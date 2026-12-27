@@ -129,3 +129,33 @@ def commands():
         session.resolve(["sdk_missing"])
     with pytest.raises(ValueError, match="arch"):
         Session([repo], platform="linux")
+
+
+def test_optional_requires_and_provides_are_compatible_with_python_session(tmp_path):
+    provider = tmp_path / "provider" / "1.0"
+    provider.mkdir(parents=True)
+    (provider / "package.py").write_text(
+        "name = 'provider'\nversion = '1.0'\nprovides = ['virtual_tool']\n",
+        encoding="utf-8",
+    )
+    app = tmp_path / "app" / "1.0"
+    app.mkdir(parents=True)
+    (app / "package.py").write_text(
+        "name = 'app'\nversion = '1.0'\noptional_requires = ['missing_tool-1']\n",
+        encoding="utf-8",
+    )
+    secondary = tmp_path / "secondary" / "secondary_app" / "1.0"
+    secondary.mkdir(parents=True)
+    (secondary / "package.py").write_text(
+        "name = 'secondary_app'\nversion = '1.0'\n", encoding="utf-8"
+    )
+
+    session = Session([tmp_path, tmp_path / "secondary"])
+    optional = session.resolve(["app"])
+    assert [package["name"] for package in optional["packages"]] == ["app"]
+    virtual = session.resolve(["virtual_tool"])
+    assert [package["name"] for package in virtual["packages"]] == ["provider"]
+    secondary_result = session.resolve(["secondary_app"])
+    assert [package["name"] for package in secondary_result["packages"]] == [
+        "secondary_app"
+    ]

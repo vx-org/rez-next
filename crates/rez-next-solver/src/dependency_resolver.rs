@@ -93,6 +93,10 @@ pub struct ResolvedPackageInfo {
 
     /// The specific requirement that was satisfied
     pub satisfying_requirement: Option<Requirement>,
+
+    /// Logical family name satisfied by this package. This can differ from
+    /// `package.name` when a package provides a virtual family.
+    pub resolution_name: String,
 }
 
 impl ResolvedPackageInfo {
@@ -366,7 +370,7 @@ impl DependencyResolver {
                 && !state
                     .resolved_packages
                     .iter()
-                    .any(|resolved| resolved.package.name == requirement.name)
+                    .any(|resolved| resolved.resolution_name == requirement.name)
             {
                 continue;
             }
@@ -377,7 +381,7 @@ impl DependencyResolver {
             let has_resolved_package = state
                 .resolved_packages
                 .iter()
-                .any(|resolved| resolved.package.name == requirement.name);
+                .any(|resolved| resolved.resolution_name == requirement.name);
 
             // Try each candidate
             let mut resolved = false;
@@ -407,7 +411,7 @@ impl DependencyResolver {
                     if state.is_resolution_rejected(&resolved_info) {
                         continue;
                     }
-                    let package_name = resolved_info.package.name.clone();
+                    let package_name = resolved_info.resolution_name.clone();
                     state.add_resolved_package(resolved_info);
                     state.set_package_requirements(package_name, dependencies, conflicts);
                     resolved = true;
@@ -428,7 +432,7 @@ impl DependencyResolver {
                     )
                     .await
             {
-                let package_name = resolved_info.package.name.clone();
+                let package_name = resolved_info.resolution_name.clone();
                 state.add_resolved_package(resolved_info);
                 state.set_package_requirements(package_name, dependencies, conflicts);
                 resolved = true;
@@ -461,7 +465,7 @@ impl DependencyResolver {
         let mut sources = Vec::new();
 
         for resolved in &state.resolved_packages {
-            let source = &resolved.package.name;
+            let source = &resolved.resolution_name;
             let contributes = |requirement: &Requirement, exclusion: bool| {
                 if requirement.name != failed_requirement.name {
                     return false;
@@ -512,7 +516,7 @@ impl DependencyResolver {
         let Some(current) = state
             .resolved_packages
             .iter()
-            .find(|resolved| resolved.package.name == package_name)
+            .find(|resolved| resolved.resolution_name == package_name)
             .cloned()
         else {
             return Ok(false);
@@ -585,7 +589,7 @@ impl DependencyResolver {
         // Search repositories
         let packages = self
             .repository_manager
-            .find_candidates(&requirement.name)
+            .find_candidates_with_provides(&requirement.name)
             .await?;
 
         // Cache the results
@@ -690,6 +694,7 @@ impl DependencyResolver {
             requested: state.is_original_requirement(requirement),
             required_by: vec![requirement.name.clone()],
             satisfying_requirement: Some(requirement.clone()),
+            resolution_name: requirement.name.clone(),
         };
 
         let mut dependencies = Vec::new();
@@ -742,7 +747,7 @@ impl DependencyResolver {
                 .iter()
                 .filter(|requirement| {
                     state.resolved_packages.iter().any(|resolved| {
-                        resolved.package.name == requirement.name
+                        resolved.resolution_name == requirement.name
                             && resolved
                                 .package
                                 .version
@@ -833,7 +838,7 @@ impl DependencyResolver {
             let resolved = state
                 .resolved_packages
                 .iter()
-                .find(|resolved| resolved.package.name == requirement.name);
+                .find(|resolved| resolved.resolution_name == requirement.name);
             if let Some(version) = resolved.and_then(|resolved| resolved.package.version.as_ref()) {
                 let satisfies = requirement.is_satisfied_by(version);
                 if conflict || satisfies {
@@ -892,6 +897,17 @@ impl DependencyResolver {
         include_build_requires: bool,
     ) -> Vec<String> {
         let mut requires = package.requires.clone();
+
+        for optional_requirement in &package.optional_requires {
+            let weak_requirement = if optional_requirement.starts_with(['~', '!']) {
+                optional_requirement.clone()
+            } else {
+                format!("~{optional_requirement}")
+            };
+            if !requires.contains(&weak_requirement) {
+                requires.push(weak_requirement);
+            }
+        }
 
         if include_build_requires {
             for build_requirement in &package.build_requires {

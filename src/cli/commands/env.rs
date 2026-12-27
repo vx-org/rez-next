@@ -241,13 +241,15 @@ fn resolve_environment(
             .map(|path| path.to_string_lossy().into_owned())
             .collect()
     } else {
-        rez_config.packages_path.clone()
+        rez_config.package_search_paths()
     };
     let mut package_paths = resolve_filesystem_paths(configured_entries)?;
 
     if args.no_local {
-        let local_packages_path = expand_home(&rez_config.local_packages_path);
-        package_paths.retain(|path| !same_path(path, &local_packages_path));
+        for local_packages_path in rez_config.local_package_paths() {
+            let local_packages_path = expand_home(&local_packages_path);
+            package_paths.retain(|path| !same_path(path, &local_packages_path));
+        }
     }
 
     let repo_manager = RepositoryManager::from_filesystem_paths(&package_paths);

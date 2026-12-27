@@ -75,11 +75,7 @@ pub fn execute(args: PluginsArgs) -> RezCoreResult<()> {
 fn package_paths(args: &PluginsArgs) -> RezCoreResult<Vec<String>> {
     let entries: Vec<String> = if args.paths.is_empty() {
         let config = RezCoreConfig::load();
-        let mut paths = config.packages_path;
-        if !paths.contains(&config.local_packages_path) {
-            paths.push(config.local_packages_path);
-        }
-        paths
+        config.package_search_paths()
     } else {
         args.paths
             .iter()

@@ -392,7 +392,7 @@ async fn setup_repositories(args: &RmArgs) -> RezCoreResult<RepositoryManager> {
             .collect()
     } else {
         let config = RezCoreConfig::load();
-        config.packages_path.clone()
+        config.package_search_paths()
     };
 
     RepositoryManager::from_package_paths(paths)
@@ -438,7 +438,7 @@ async fn remove_single_package(package: &Package, args: &RmArgs) -> RezCoreResul
                 .map(|path| path.to_string_lossy().into_owned()),
         )?
     } else {
-        resolve_filesystem_paths(config.packages_path.clone())?
+        resolve_filesystem_paths(config.package_search_paths())?
     };
 
     for base in &search_paths {

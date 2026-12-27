@@ -19,6 +19,49 @@ The examples do not require a public npm registry entry.
 The native binaries must match the host OS and CPU. The C++ package also
 requires a matching compiler ABI, including MSVC on Windows.
 
+## Multiple local and release repositories
+
+The compatibility fields `local_packages_path` and `release_packages_path`
+remain supported as single paths. The additive fields `local_packages_paths`
+and `release_packages_paths` accept ordered lists. The first entry is the
+release destination used by build and release commands. All entries are added
+to package discovery in the declared order, with duplicates removed.
+
+```yaml
+local_packages_paths:
+  - ~/studio/packages/local
+  - ~/studio/packages/local-secondary
+release_packages_paths:
+  - ~/studio/packages/release
+  - ~/studio/packages/archive
+```
+
+An empty plural field falls back to its singular compatibility field. This
+keeps existing `rezconfig.py` and Python callers working while allowing a
+studio to separate writable, shared and archived repositories.
+
+## Optional dependencies and virtual packages
+
+Package definitions may use `optional_requires` for weak requirements. Missing
+optional packages do not fail a strict resolve. If a package is already part
+of the solve, its optional requirement still constrains the selected version.
+
+```python
+name = "maya_tools"
+version = "1.0"
+optional_requires = ["arnold-7"]
+```
+
+Use `provides` for a virtual family backed by the package's real payload.
+Virtual names are resolved through the same Rust solver and are available from
+the Python, Node.js and C++ sessions.
+
+```python
+name = "studio_python"
+version = "3.11.8"
+provides = ["python_runtime"]
+```
+
 ## Start with a local repository
 
 The paths passed to the SDK are existing filesystem directories in priority

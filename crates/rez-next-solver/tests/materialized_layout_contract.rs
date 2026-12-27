@@ -22,6 +22,7 @@ fn resolved(hashed: bool, index: Option<usize>) -> ResolvedPackageInfo {
         requested: true,
         required_by: vec![],
         satisfying_requirement: None,
+        resolution_name: "python".into(),
     }
 }
 

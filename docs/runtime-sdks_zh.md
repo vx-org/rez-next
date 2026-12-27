@@ -11,6 +11,43 @@
 | C++17 | 解压 [CMake 开发包](../sdk/cpp/)，将解压目录加入 `CMAKE_PREFIX_PATH` |
 | 语言服务器 | [补全适配器](../examples/rez-lsp-integration/) 实现了 `rez-lsp-server` 0.1.4 的公开接口 |
 
+## 多个 local/release 仓库
+
+`local_packages_path` 和 `release_packages_path` 继续保持单路径兼容。
+新增的 `local_packages_paths` 与 `release_packages_paths` 接受有顺序的路径列表。
+第一个路径是 build/release 命令使用的目标，其余路径参与包发现。重复路径会被去重。
+
+```yaml
+local_packages_paths:
+  - ~/studio/packages/local
+  - ~/studio/packages/local-secondary
+release_packages_paths:
+  - ~/studio/packages/release
+  - ~/studio/packages/archive
+```
+
+复数配置为空时会回退到原有的单数配置，因此现有 `rezconfig.py` 和 Python 调用方式无需修改。
+
+## 可选依赖和虚拟包
+
+包定义可以使用 `optional_requires` 声明弱依赖。可选包不存在时不会导致 strict resolve 失败。
+如果该包已经进入当前解析，它的可选依赖仍然会约束版本选择。
+
+```python
+name = "maya_tools"
+version = "1.0"
+optional_requires = ["arnold-7"]
+```
+
+使用 `provides` 可以让一个真实包提供虚拟 family。Rust solver、Python、Node.js 和 C++ session
+都会把虚拟名称解析到真实包的 payload。
+
+```python
+name = "studio_python"
+version = "3.11.8"
+provides = ["python_runtime"]
+```
+
 ## 试用本地包库
 
 以下示例假设 `~/packages/python/3.11.0/package.py` 存在。把包名替换成你的实际依赖即可。

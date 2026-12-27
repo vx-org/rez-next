@@ -8,11 +8,12 @@ const { Session, spawnResolved } = require('@vx-org/rez-next')
 
 async function main() {
   const repo = path.resolve('packages')
+  const secondaryRepo = path.resolve('packages-secondary')
   const parent = { SDK_INPUT: 'kept' }
-  const session = new Session([repo], { parent })
+  const session = new Session([repo, secondaryRepo], { parent })
   parent.SDK_INPUT = 'changed'
   const [families, versions, candidates] = await Promise.all([
-    session.packages('sdk_p'),
+    session.packages('sdk_py'),
     session.versions('sdk_python', '3.'),
     session.complete('~sdk_python-3', 1)
   ])
@@ -38,6 +39,13 @@ async function main() {
   const app = resolved.packages.find(pkg => pkg.name === 'sdk_app')
   assert.equal(app.root, resolved.environment.SDK_ROOT)
   assert.deepEqual(app.tools, ['sdk_tool'])
+  assert.equal(resolved.packages.some(pkg => pkg.name === 'sdk_optional_tool'), false)
+  const virtual = await session.resolve(['sdk_virtual'])
+  assert.equal(virtual.packages.length, 1)
+  assert.equal(virtual.packages[0].name, 'sdk_provider')
+  assert.equal(virtual.environment.REZ_SDK_PROVIDER_VERSION, '1.0')
+  const secondary = await session.resolve(['sdk_secondary'])
+  assert.equal(secondary.packages[0].name, 'sdk_secondary')
   const literal = 'two words & $(literal) "quoted"'
   const child = spawnResolved(resolved, process.execPath, [
     '-e', 'console.log(JSON.stringify([process.env.SDK_INPUT, process.argv[1]]))', literal
@@ -64,7 +72,9 @@ async function main() {
   fs.writeFileSync(path.join(broken, 'package.py'), 'name = [')
   try {
     session.refresh()
-    assert.deepEqual(await session.complete('sdk_'), ['sdk_app', 'sdk_python'])
+    assert.deepEqual(await session.complete('sdk_'), [
+      'sdk_app', 'sdk_provider', 'sdk_python', 'sdk_secondary'
+    ])
     assert.deepEqual(session.skippedFamilies(), [path.basename(family)])
     await assert.rejects(session.versions(path.basename(family)), /syntax error/i)
   } finally {

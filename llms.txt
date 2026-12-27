@@ -57,6 +57,9 @@ result exposes `context()`, `environment()`, `command()` and `into_parts()`.
 Use it instead of reproducing repository and solver orchestration. No target is
 inferred by default. See `docs/rust-integration.md` for the support boundary and
 `vx just runtime-test` / `vx just runtime-package-check` for verification.
+Package definitions support ordered `local_packages_paths` and
+`release_packages_paths` configuration, weak `optional_requires`, and virtual
+family aliases through `provides`.
 
 ## Editor and launcher integrations
 

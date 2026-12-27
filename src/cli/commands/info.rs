@@ -27,7 +27,9 @@ pub struct InstallationInfo {
     pub rez_legacy_available: bool,
     pub packages_path: Vec<PathBuf>,
     pub local_packages_path: PathBuf,
+    pub local_packages_paths: Vec<PathBuf>,
     pub release_packages_path: PathBuf,
+    pub release_packages_paths: Vec<PathBuf>,
     pub config_file: Option<PathBuf>,
     pub python_version: Option<String>,
 }
@@ -46,11 +48,22 @@ impl InstallationInfo {
             rez_legacy_path,
             packages_path: config
                 .packages_path
+                .clone()
                 .into_iter()
                 .map(PathBuf::from)
                 .collect(),
-            local_packages_path: PathBuf::from(config.local_packages_path),
-            release_packages_path: PathBuf::from(config.release_packages_path),
+            local_packages_path: PathBuf::from(config.local_packages_path.clone()),
+            local_packages_paths: config
+                .local_package_paths()
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+            release_packages_path: PathBuf::from(config.release_packages_path.clone()),
+            release_packages_paths: config
+                .release_package_paths()
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
             config_file: RezCoreConfig::get_sourced_paths().into_iter().next(),
             python_version,
         }
@@ -79,10 +92,16 @@ pub fn execute(args: InfoArgs) -> RezCoreResult<()> {
             "Local packages path: {}",
             info.local_packages_path.display()
         );
+        for path in info.local_packages_paths.iter().skip(1) {
+            println!("  Local packages path: {}", path.display());
+        }
         println!(
             "Release packages path: {}",
             info.release_packages_path.display()
         );
+        for path in info.release_packages_paths.iter().skip(1) {
+            println!("  Release packages path: {}", path.display());
+        }
     }
     Ok(())
 }

@@ -6,7 +6,7 @@ use crate::package_repository::filesystem::FilesystemPackageRepository;
 use crate::package_repository::spec::resolve_filesystem_paths;
 use async_trait::async_trait;
 use rez_next_common::RezCoreError;
-use rez_next_package::{Package, PackageHeader, PackageSerializer};
+use rez_next_package::{Package, PackageHeader, PackageRequirement, PackageSerializer};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -306,6 +306,40 @@ impl RepositoryManager {
         });
 
         Ok(all_packages)
+    }
+
+    /// Find packages by their declared virtual names when no real family
+    /// exists. Direct families keep their normal priority and lookup cost.
+    pub async fn find_candidates_with_provides(
+        &self,
+        name: &str,
+    ) -> Result<Vec<Arc<Package>>, RezCoreError> {
+        let direct = self.find_candidates(name).await?;
+        if !direct.is_empty() {
+            return Ok(direct);
+        }
+
+        let mut provided = Vec::new();
+        for family in self.list_packages().await? {
+            if family == name {
+                continue;
+            }
+            for package in self.find_candidates(&family).await? {
+                if package.provides.iter().any(|provided_name| {
+                    PackageRequirement::parse(provided_name)
+                        .is_ok_and(|requirement| requirement.name == name)
+                }) {
+                    provided.push(package);
+                }
+            }
+        }
+        provided.sort_by(|a, b| match (&a.version, &b.version) {
+            (Some(left), Some(right)) => right.cmp(left),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        Ok(provided)
     }
 
     /// Return read-only metadata in the same order as strict package lookup.

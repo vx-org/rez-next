@@ -98,7 +98,7 @@ pub fn list_bundles(search_path: Option<&str>) -> PyResult<Vec<String>> {
     let config = RezCoreConfig::load();
     let base = search_path
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(expand_home(&config.local_packages_path)));
+        .unwrap_or_else(|| PathBuf::from(expand_home(&config.primary_local_package_path())));
 
     if !base.exists() {
         return Ok(Vec::new());

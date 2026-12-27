@@ -43,9 +43,11 @@ pub fn build_package(
     };
 
     let config = RezCoreConfig::load();
-    let dest = install_path
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(expand_home(&config.local_packages_path))));
+    let dest = install_path.map(PathBuf::from).or_else(|| {
+        Some(PathBuf::from(expand_home(
+            &config.primary_local_package_path(),
+        )))
+    });
 
     let options = BuildOptions {
         force_rebuild: clean,

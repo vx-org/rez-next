@@ -39,6 +39,11 @@ class TestConfigModule:
         cfg = rez.Config()
         assert isinstance(cfg.release_packages_path, str)
 
+    def test_plural_local_and_release_paths_are_lists(self):
+        cfg = rez.Config()
+        assert isinstance(cfg.local_packages_paths, list)
+        assert isinstance(cfg.release_packages_paths, list)
+
     def test_default_shell_is_str(self):
         cfg = rez.Config()
         assert isinstance(cfg.default_shell, str)

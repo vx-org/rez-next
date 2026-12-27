@@ -1226,9 +1226,9 @@ fn get_install_path(args: &BuildArgs) -> RezCoreResult<PathBuf> {
     } else {
         let config = RezCoreConfig::load();
         if args.release {
-            config.release_packages_path.clone()
+            config.primary_release_package_path()
         } else {
-            config.local_packages_path.clone()
+            config.primary_local_package_path()
         }
     };
 

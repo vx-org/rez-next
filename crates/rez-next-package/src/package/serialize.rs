@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use super::types::Package;
 
 /// Number of fields serialized in the Package struct (excludes `config` and `commands_function`).
-const PACKAGE_SERIALIZED_FIELD_COUNT: usize = 37;
+const PACKAGE_SERIALIZED_FIELD_COUNT: usize = 39;
 
 impl Serialize for Package {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
@@ -53,6 +53,8 @@ impl Serialize for Package {
         state.serialize_field("preprocess", &self.preprocess)?;
         state.serialize_field("is_dev_package", &self.is_dev_package)?;
         state.serialize_field("extra_fields", &self.arbitrary_fields())?;
+        state.serialize_field("optional_requires", &self.optional_requires)?;
+        state.serialize_field("provides", &self.provides)?;
         state.end()
     }
 }
@@ -73,6 +75,8 @@ impl<'de> Deserialize<'de> for Package {
             Description,
             Authors,
             Requires,
+            OptionalRequires,
+            Provides,
             BuildRequires,
             PrivateBuildRequires,
             Variants,
@@ -227,6 +231,8 @@ impl<'de> Deserialize<'de> for Package {
                     .ok_or_else(|| de::Error::invalid_length(34, &self))?;
                 let is_dev_package = seq.next_element()?.unwrap_or(None);
                 let extra_fields = seq.next_element()?.unwrap_or_default();
+                let optional_requires = seq.next_element()?.unwrap_or_default();
+                let provides = seq.next_element()?.unwrap_or_default();
 
                 let mut package = Package {
                     name,
@@ -234,6 +240,8 @@ impl<'de> Deserialize<'de> for Package {
                     description,
                     authors,
                     requires,
+                    optional_requires,
+                    provides,
                     build_requires,
                     private_build_requires,
                     variants,
@@ -283,6 +291,8 @@ impl<'de> Deserialize<'de> for Package {
                 let mut description = None;
                 let mut authors = None;
                 let mut requires = None;
+                let mut optional_requires = None;
+                let mut provides = None;
                 let mut build_requires = None;
                 let mut private_build_requires = None;
                 let mut variants = None;
@@ -347,6 +357,18 @@ impl<'de> Deserialize<'de> for Package {
                                 return Err(de::Error::duplicate_field("requires"));
                             }
                             requires = Some(map.next_value()?);
+                        }
+                        Field::OptionalRequires => {
+                            if optional_requires.is_some() {
+                                return Err(de::Error::duplicate_field("optional_requires"));
+                            }
+                            optional_requires = Some(map.next_value()?);
+                        }
+                        Field::Provides => {
+                            if provides.is_some() {
+                                return Err(de::Error::duplicate_field("provides"));
+                            }
+                            provides = Some(map.next_value()?);
                         }
                         Field::BuildRequires => {
                             if build_requires.is_some() {
@@ -550,6 +572,8 @@ impl<'de> Deserialize<'de> for Package {
                     description: description.unwrap_or(None),
                     authors: authors.unwrap_or_default(),
                     requires: requires.unwrap_or_default(),
+                    optional_requires: optional_requires.unwrap_or_default(),
+                    provides: provides.unwrap_or_default(),
                     build_requires: build_requires.unwrap_or_default(),
                     private_build_requires: private_build_requires.unwrap_or_default(),
                     variants: variants.unwrap_or_default(),
@@ -597,6 +621,8 @@ impl<'de> Deserialize<'de> for Package {
             "description",
             "authors",
             "requires",
+            "optional_requires",
+            "provides",
             "build_requires",
             "private_build_requires",
             "variants",

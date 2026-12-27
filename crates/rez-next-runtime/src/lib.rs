@@ -331,7 +331,7 @@ impl RezRuntime {
                 continue;
             }
             let candidates = repositories
-                .find_candidates(&requirement.name)
+                .find_candidates_with_provides(&requirement.name)
                 .await
                 .map_err(RezRuntimeError::Repository)?;
             if candidates.is_empty() {

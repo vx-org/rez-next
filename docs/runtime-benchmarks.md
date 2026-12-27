@@ -80,3 +80,18 @@ vx cargo build --offline --locked -j 5 -p rez-next-runtime --lib --no-default-fe
 
 Use a new target directory for each run. The library-only setting omits Clap
 in consumers that do not otherwise require the CLI.
+
+## Compatibility feature baseline
+
+The Runtime API contract also includes three repository scenarios that stay in
+the regular SDK test lane.
+
+| Scenario | Expected result |
+| --- | --- |
+| Two repository paths | Both families resolve, with earlier paths retaining priority |
+| Missing `optional_requires` entry | Strict resolution succeeds |
+| `provides` virtual family | The real package payload is selected and exported |
+
+The same scenarios run through the Python Runtime session, Node.js consumer,
+and C++17 consumer. They remain separate from the timing table so performance
+comparisons continue to measure the same graph.

@@ -65,9 +65,9 @@ pub fn execute(args: PipArgs) -> RezCoreResult<()> {
 
     // Determine install path
     let install_base = if args.release {
-        expand_home(&config.release_packages_path)
+        expand_home(&config.primary_release_package_path())
     } else {
-        expand_home(&config.local_packages_path)
+        expand_home(&config.primary_local_package_path())
     };
 
     let install_path = args

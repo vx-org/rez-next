@@ -26,10 +26,10 @@ std::string value(const rez_next::Resolution& resolved, const char* key) {
 }  // namespace
 
 int main() try {
-    const std::vector<rust::String> repositories{"packages"};
+    const std::vector<rust::String> repositories{"packages", "packages-secondary"};
     const std::vector<rez_next::Variable> parent{{"SDK_INPUT", "kept"}};
     auto session = rez_next::open_session(view(repositories), view(parent), {});
-    const auto packages = session->packages("sdk_p", 10);
+    const auto packages = session->packages("sdk_py", 10);
     check(session->skipped_families().empty(), "unexpected discovery error");
     check(packages.size() == 1 && packages[0].name == "sdk_python", "family");
     check(packages[0].has_description && packages[0].description == "Studio interpreter", "description");
@@ -44,6 +44,18 @@ int main() try {
     check(value(resolved, "SDK_INPUT") == "kept", "parent");
     check(std::filesystem::equivalent(std::filesystem::u8path(value(resolved, "SDK_ROOT")),
                                       "packages/sdk_app/1.0"), "materialized root");
+    const std::vector<rust::String> virtual_request{"sdk_virtual"};
+    const auto virtual_resolution = session->resolve(view(virtual_request));
+    check(virtual_resolution.packages.size() == 1 &&
+              virtual_resolution.packages[0].name == "sdk_provider",
+          "virtual package");
+    check(value(virtual_resolution, "REZ_SDK_PROVIDER_VERSION") == "1.0",
+          "virtual package environment");
+    const std::vector<rust::String> secondary_request{"sdk_secondary"};
+    const auto secondary = session->resolve(view(secondary_request));
+    check(secondary.packages.size() == 1 &&
+              secondary.packages[0].name == "sdk_secondary",
+          "secondary repository");
     bool failed = false;
     try {
         const std::vector<rust::String> missing{"sdk_missing"};
@@ -53,7 +65,7 @@ int main() try {
     }
     check(failed, "missing package error");
     session->refresh();
-    check(session->complete("sdk_", 10).size() == 2, "refresh");
+    check(session->complete("sdk_", 10).size() == 4, "refresh");
     std::cout << "C++ SDK consumer passed\n";
     return 0;
 } catch (const std::exception& error) {

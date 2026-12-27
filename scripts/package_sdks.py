@@ -126,11 +126,17 @@ def fixture(repo):
             "sdk_app",
             "1.0",
             """requires = ["sdk_python-3"]
+optional_requires = ["sdk_optional_tool-1"]
 tools = ["sdk_tool"]
 def commands():
     env.SDK_ROOT = "{root}"
     env.PATH.prepend("{root}/bin")
 """,
+        ),
+        (
+            "sdk_provider",
+            "1.0",
+            "provides = [\"sdk_virtual\"]\ntools = [\"sdk_provider_tool\"]",
         ),
     ):
         folder = repo / name / version
@@ -146,6 +152,12 @@ def check_packages(directory, node, cpp):
     with zipfile.ZipFile(cpp) as archive:
         archive.extractall(consumer / "prefix")
     fixture(consumer / "packages")
+    secondary = consumer / "packages-secondary"
+    secondary_family = secondary / "sdk_secondary" / "1.0"
+    secondary_family.mkdir(parents=True)
+    (secondary_family / "package.py").write_text(
+        "name = 'sdk_secondary'\nversion = '1.0'\n", encoding="utf-8"
+    )
     (consumer / "package.json").write_text('{"private": true}', encoding="utf-8")
     shutil.copy2(SDK / "node/test/consumer.cjs", consumer)
     npm("install", "--ignore-scripts", "--no-audit", "--no-fund", node, cwd=consumer)

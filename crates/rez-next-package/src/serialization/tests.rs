@@ -13,6 +13,8 @@ mod serialization_tests {
         pkg.description = Some("A test package for serialization".to_string());
         pkg.authors = vec!["Alice".to_string(), "Bob".to_string()];
         pkg.requires = vec!["python>=3.8".to_string(), "maya>=2022".to_string()];
+        pkg.optional_requires = vec!["arnold-7".to_string()];
+        pkg.provides = vec!["studio_python".to_string()];
         pkg.tools = vec!["my_tool".to_string()];
         pkg
     }

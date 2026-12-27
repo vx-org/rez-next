@@ -14,6 +14,8 @@ impl Package {
             description: None,
             authors: Vec::new(),
             requires: Vec::new(),
+            optional_requires: Vec::new(),
+            provides: Vec::new(),
             build_requires: Vec::new(),
             private_build_requires: Vec::new(),
             variants: Vec::new(),
@@ -350,6 +352,21 @@ impl Package {
                 .collect::<Vec<_>>()
                 .join(",\n");
             lines.push(format!("requires = [\n{}\n]", req_str));
+        }
+
+        // optional_requires and provides are Rez-compatible metadata lists.
+        for (field, values) in [
+            ("optional_requires", &self.optional_requires),
+            ("provides", &self.provides),
+        ] {
+            if !values.is_empty() {
+                let values = values
+                    .iter()
+                    .map(|value| format!("    \"{}\"", value.replace('"', "\\\"")))
+                    .collect::<Vec<_>>()
+                    .join(",\n");
+                lines.push(format!("{field} = [\n{values}\n]"));
+            }
         }
 
         // build_requires (optional)

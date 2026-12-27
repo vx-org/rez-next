@@ -50,7 +50,7 @@ impl PyRezEnv {
         use rez_next_common::config::RezCoreConfig;
 
         let config = RezCoreConfig::load();
-        let pkg_paths: Vec<String> = paths.unwrap_or_else(|| config.packages_path.clone());
+        let pkg_paths: Vec<String> = paths.unwrap_or_else(|| config.package_search_paths());
 
         // Parse requirements
         let requirements: Result<Vec<PackageRequirement>, _> = packages

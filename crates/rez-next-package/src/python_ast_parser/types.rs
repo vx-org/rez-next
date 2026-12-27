@@ -75,6 +75,8 @@ pub(crate) struct PackageData {
     pub uuid: Option<String>,
     pub authors: Vec<String>,
     pub requires: Vec<String>,
+    pub optional_requires: Vec<String>,
+    pub provides: Vec<String>,
     pub build_requires: Vec<String>,
     pub private_build_requires: Vec<String>,
     pub tools: Vec<String>,
