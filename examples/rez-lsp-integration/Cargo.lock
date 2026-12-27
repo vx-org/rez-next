@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-common"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "rez-next-config",
  "serde",
@@ -1234,7 +1234,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-config"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "dirs 7.0.0",
  "once_cell",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-context"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "base64",
  "chrono",
@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-package"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "base64",
  "bincode",
@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-repository"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "ahash",
  "async-trait",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-rex"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "regex",
  "rez-next-common",
@@ -1345,7 +1345,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-runtime"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "async-trait",
  "rez-next-common",
@@ -1362,7 +1362,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-solver"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "dashmap 6.2.1",
  "futures",
@@ -1380,7 +1380,7 @@ dependencies = [
 
 [[package]]
 name = "rez-next-version"
-version = "0.4.4" # x-release-please-version
+version = "0.4.5"
 dependencies = [
  "ahash",
  "once_cell",
