@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.6](https://github.com/vx-org/rez-next/compare/v0.4.5...v0.4.6) (2026-12-27)
+
+
+### 🚀 Features
+
+* add multi-repository optional and virtual package support ([eb11542](https://github.com/vx-org/rez-next/commit/eb1154286c849a342f0583380d8dea49a36938b5))
+* **cache:** support read-only package caches ([11ceb3e](https://github.com/vx-org/rez-next/commit/11ceb3e5414749a57e33b8571b45bcae8d8ecb4b))
+* integrate portable runtime and multi-language SDKs ([ac07c19](https://github.com/vx-org/rez-next/commit/ac07c198be4edd04a754a58125b27f637d85596f))
+* **sdk:** expose extensible package metadata ([96a8351](https://github.com/vx-org/rez-next/commit/96a835139567b3e629de688a05cdccdaf2871f42))
+
+
+### 🐛 Bug Fixes
+
+* **api:** keep package metadata extensible ([3dda30b](https://github.com/vx-org/rez-next/commit/3dda30bd71f2df3b9ff9aa35d8eb2aed545f3079))
+* **config:** preserve custom package path overrides ([408f66a](https://github.com/vx-org/rez-next/commit/408f66a161d0eb0a5f2872efdb5d8ed06f0185ba))
+* **python:** read config sources as UTF-8 ([35b5783](https://github.com/vx-org/rez-next/commit/35b5783eb935dc1412ac3c47cf07ce8d54837f73))
+* **release:** mark SDK lockfile versions ([f74c85f](https://github.com/vx-org/rez-next/commit/f74c85f87466bee0e99e71952db94f0824350ecd))
+* **sdk:** resolve host CMake installations for consumer checks ([000036a](https://github.com/vx-org/rez-next/commit/000036a8a7bb21c6706ddacc499a9a92a8e0ecea))
+* **windows:** accept Git Bash package paths ([5e93d75](https://github.com/vx-org/rez-next/commit/5e93d75f6ca11e3080a8e0c7de18c861bc1587d6))
+
+
+### 📚 Documentation
+
+* add configuration reference guide ([#433](https://github.com/vx-org/rez-next/issues/433)) ([f33781b](https://github.com/vx-org/rez-next/commit/f33781b88d07d349329a2025e4f7776c52d49aa6))
+
 ## [0.4.5](https://github.com/vx-org/rez-next/compare/v0.4.4...v0.4.5) (2026-12-26)
 
 
