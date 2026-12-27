@@ -132,3 +132,19 @@ async function run(repo, program) {
 `python scripts/check_bound_python.py /path/to/upstream/rez-bind`。脚本使用原版工具
 在临时目录绑定系统包和 Python，检查变体根目录与模块搜索路径，最后真正启动绑定的解释器。
 Windows 上应把基础解释器的 DLL 所在目录放入显式父环境的 `PATH`。
+
+## CMake 与 Maya 插件构建示例
+
+仓库中的 [`examples/maya-plugin-cmake`](../examples/maya-plugin-cmake/)
+提供了一个 C++17 Maya 插件模板。`package.py` 管理 CMake，并可选取 Maya
+包。真实 Maya SDK 通过 `MAYA_LOCATION` 传入：
+
+```powershell
+rez-next env --paths $env:REZ_PACKAGES_PATH cmake-3 maya-2024 -- `
+  python examples/maya-plugin-cmake/build.py --maya-location $env:MAYA_LOCATION
+```
+
+仓库同时提供了只用于 CI smoke test 的 fake Maya 头文件。运行
+`vx just maya-plugin-test` 可以在没有 Autodesk Maya 的机器上验证 CMake
+配置、C++ 编译和 `.mll/.bundle/.so` 输出命名。后续接入 Aura View 源码时，
+可以保留这个 package/CMake 边界。
