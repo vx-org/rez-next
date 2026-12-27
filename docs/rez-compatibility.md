@@ -156,6 +156,7 @@ These official Rez surfaces are not yet claimed as fully compatible:
 | `retargeted`, patching | Context retargeting and arbitrary custom request objects remain unsupported. |
 | `write_to_buffer`, `read_from_buffer`, `from_dict` | File save/load exists; exact official buffer and dictionary schemas remain a later batch. |
 | Bundling and package-cache callbacks | CLI bundle/cache workflows exist, and package payload caches support an explicit read-only mode for shared readers. Private `ResolvedContext` callback seams are intentionally not mirrored. |
+| Windows Git Bash package paths | Windows path lists accept both native drive paths and Git Bash/Cygwin forms such as `/c/packages:/d/archive`; drive-letter colons remain intact. |
 | `rez solve` default exit status | `rez-next solve` defaults to non-strict mode (exit `0` with conflict summary); use `--strict` for CI failure gating. |
 | `rez release` target path & tag push | `--process local` (default) currently targets `local_packages_path`, and `GitVCS::create_tag` creates a local tag without pushing to a remote. |
 
