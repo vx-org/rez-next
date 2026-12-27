@@ -4,11 +4,106 @@
 //! as `rez.package_cache`.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::{PyAny, PyDict, PyList};
+use std::sync::Arc;
 
 use rez_next_package::package_cache::{
-    CacheConfig, CacheStatus, CleanStats, PackageCache, VariantHandle,
+    CacheConfig, CacheEvent, CacheOperation, CacheStatus, CleanStats, PackageCache,
+    PackageCacheHook, VariantHandle,
 };
+
+fn status_code(status: CacheStatus) -> i32 {
+    match status {
+        CacheStatus::NotFound => 0,
+        CacheStatus::Found => 1,
+        CacheStatus::Created => 2,
+        CacheStatus::Copying => 3,
+        CacheStatus::CopyStalled => 4,
+        CacheStatus::Pending => 5,
+        CacheStatus::Removed => 6,
+        CacheStatus::Skipped => 7,
+    }
+}
+
+fn status_name(status: CacheStatus) -> &'static str {
+    match status {
+        CacheStatus::NotFound => "not_found",
+        CacheStatus::Found => "found",
+        CacheStatus::Created => "created",
+        CacheStatus::Copying => "copying",
+        CacheStatus::CopyStalled => "copy_stalled",
+        CacheStatus::Pending => "pending",
+        CacheStatus::Removed => "removed",
+        CacheStatus::Skipped => "skipped",
+    }
+}
+
+fn handle_to_dict<'py>(py: Python<'py>, handle: &VariantHandle) -> PyResult<Bound<'py, PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("name", &handle.name)?;
+    if let Some(version) = &handle.version {
+        dict.set_item("version", version)?;
+    }
+    if let Some(index) = handle.index {
+        dict.set_item("index", index)?;
+    }
+    dict.set_item("attributes", &handle.attributes)?;
+    Ok(dict)
+}
+
+fn event_to_dict<'py>(py: Python<'py>, event: &CacheEvent) -> PyResult<Bound<'py, PyDict>> {
+    let dict = PyDict::new(py);
+    let operation = match event.operation {
+        CacheOperation::Lookup => "lookup",
+        CacheOperation::Add => "add",
+        CacheOperation::Remove => "remove",
+        CacheOperation::Clean => "clean",
+    };
+    dict.set_item("operation", operation)?;
+    match &event.handle {
+        Some(handle) => dict.set_item("handle", handle_to_dict(py, handle)?)?,
+        None => dict.set_item("handle", py.None())?,
+    }
+    match event.status {
+        Some(status) => {
+            dict.set_item("status", status_code(status))?;
+            dict.set_item("status_name", status_name(status))?;
+        }
+        None => {
+            dict.set_item("status", py.None())?;
+            dict.set_item("status_name", py.None())?;
+        }
+    }
+    match &event.path {
+        Some(path) => dict.set_item("path", path.display().to_string())?,
+        None => dict.set_item("path", py.None())?,
+    }
+    match &event.source_root {
+        Some(path) => dict.set_item("source_root", path.display().to_string())?,
+        None => dict.set_item("source_root", py.None())?,
+    }
+    dict.set_item("force", event.force)?;
+    dict.set_item("entries_deleted", event.entries_deleted)?;
+    dict.set_item("bytes_deleted", event.bytes_deleted)?;
+    Ok(dict)
+}
+
+struct PythonCacheHook {
+    callback: Py<PyAny>,
+}
+
+impl PackageCacheHook for PythonCacheHook {
+    fn on_event(&self, event: &CacheEvent) {
+        Python::attach(|py| {
+            let Ok(payload) = event_to_dict(py, event) else {
+                return;
+            };
+            // A hook is an observer. Callback failures are deliberately
+            // swallowed so telemetry cannot break a cache operation.
+            let _ = self.callback.bind(py).call1((payload,));
+        });
+    }
+}
 
 // ── VariantHandle bindings ─────────────────────────────────────────────
 
@@ -298,6 +393,31 @@ impl PyPackageCache {
         self.inner.set_read_only(value);
     }
 
+    /// Register a Python callback for cache operation events.
+    ///
+    /// The callback receives one dictionary with a stable schema containing
+    /// `operation`, `handle`, `status`, `status_name`, `path`, `source_root`,
+    /// `force`, `entries_deleted`, and `bytes_deleted`. Callback exceptions are
+    /// ignored so an observer cannot change cache behavior.
+    fn add_hook(&self, py: Python<'_>, callback: Py<PyAny>) -> PyResult<u64> {
+        if !callback.bind(py).is_callable() {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "package cache hook must be callable",
+            ));
+        }
+        Ok(self.inner.add_hook(Arc::new(PythonCacheHook { callback })))
+    }
+
+    /// Remove one hook by the id returned from `add_hook`.
+    fn remove_hook(&self, hook_id: u64) -> bool {
+        self.inner.remove_hook(hook_id)
+    }
+
+    /// Remove all registered hooks.
+    fn clear_hooks(&self) {
+        self.inner.clear_hooks();
+    }
+
     /// Get the root path of the cache.
     fn get_root(&self) -> String {
         self.inner.root().display().to_string()
@@ -309,16 +429,7 @@ impl PyPackageCache {
     ///     tuple: (status_code, cached_path_or_None)
     fn get_cached_root(&self, handle: &PyVariantHandle) -> PyResult<(i32, Option<String>)> {
         let (status, path) = self.inner.get_cached_root(&handle.inner);
-        let code = match status {
-            CacheStatus::NotFound => 0,
-            CacheStatus::Found => 1,
-            CacheStatus::Created => 2,
-            CacheStatus::Copying => 3,
-            CacheStatus::CopyStalled => 4,
-            CacheStatus::Pending => 5,
-            CacheStatus::Removed => 6,
-            CacheStatus::Skipped => 7,
-        };
+        let code = status_code(status);
         let path_str = path.map(|p| p.display().to_string());
         Ok((code, path_str))
     }
@@ -344,16 +455,7 @@ impl PyPackageCache {
             .add_variant(&handle.inner, std::path::Path::new(&source_root), force)
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))?;
 
-        let code = match status {
-            CacheStatus::NotFound => 0,
-            CacheStatus::Found => 1,
-            CacheStatus::Created => 2,
-            CacheStatus::Copying => 3,
-            CacheStatus::CopyStalled => 4,
-            CacheStatus::Pending => 5,
-            CacheStatus::Removed => 6,
-            CacheStatus::Skipped => 7,
-        };
+        let code = status_code(status);
 
         Ok((code, path.display().to_string()))
     }
@@ -364,16 +466,7 @@ impl PyPackageCache {
     ///     tuple: (status_code, path_or_None)
     fn remove_variant(&self, handle: &PyVariantHandle) -> PyResult<(i32, Option<String>)> {
         let (status, path) = self.inner.remove_variant(&handle.inner);
-        let code = match status {
-            CacheStatus::NotFound => 0,
-            CacheStatus::Found => 1,
-            CacheStatus::Created => 2,
-            CacheStatus::Copying => 3,
-            CacheStatus::CopyStalled => 4,
-            CacheStatus::Pending => 5,
-            CacheStatus::Removed => 6,
-            CacheStatus::Skipped => 7,
-        };
+        let code = status_code(status);
         let path_str = path.map(|p| p.display().to_string());
         Ok((code, path_str))
     }
@@ -396,16 +489,7 @@ impl PyPackageCache {
                 dict.set_item("index", i)?;
             }
 
-            let code = match status {
-                CacheStatus::NotFound => 0,
-                CacheStatus::Found => 1,
-                CacheStatus::Created => 2,
-                CacheStatus::Copying => 3,
-                CacheStatus::CopyStalled => 4,
-                CacheStatus::Pending => 5,
-                CacheStatus::Removed => 6,
-                CacheStatus::Skipped => 7,
-            };
+            let code = status_code(status);
 
             let tuple = (dict, path.display().to_string(), code);
             list.append(tuple)?;

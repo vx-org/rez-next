@@ -8,6 +8,9 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use rez_next_cache::{IntelligentCacheManager, L1CacheConfig, UnifiedCache, UnifiedCacheConfig};
+use rez_next_package::package_cache::{CacheEvent, PackageCache, PackageCacheHook, VariantHandle};
+use std::sync::Arc;
+use tempfile::TempDir;
 
 /// Build a runtime + cache pair for async benchmarks
 fn make_runtime() -> tokio::runtime::Runtime {
@@ -210,6 +213,39 @@ fn bench_contains_key(c: &mut Criterion) {
     });
 }
 
+struct NoopPackageCacheHook;
+
+impl PackageCacheHook for NoopPackageCacheHook {
+    fn on_event(&self, _event: &CacheEvent) {}
+}
+
+fn make_payload_cache() -> (TempDir, TempDir, PackageCache, VariantHandle) {
+    let cache_root = TempDir::new().unwrap();
+    let source_root = TempDir::new().unwrap();
+    std::fs::write(source_root.path().join("payload.txt"), b"payload").unwrap();
+    let cache = PackageCache::new(cache_root.path()).unwrap();
+    let handle = VariantHandle::new("python".to_string(), Some("3.12".to_string()), None);
+    cache
+        .add_variant(&handle, source_root.path(), true)
+        .unwrap();
+    (cache_root, source_root, cache, handle)
+}
+
+fn bench_package_payload_lookup(c: &mut Criterion) {
+    let (_cache_root, _source_root, cache, handle) = make_payload_cache();
+    c.bench_function("package_payload_cache/get_cached_root", |b| {
+        b.iter(|| std::hint::black_box(cache.get_cached_root(&handle)));
+    });
+}
+
+fn bench_package_payload_lookup_with_hook(c: &mut Criterion) {
+    let (_cache_root, _source_root, cache, handle) = make_payload_cache();
+    cache.add_hook(Arc::new(NoopPackageCacheHook));
+    c.bench_function("package_payload_cache/get_cached_root_with_hook", |b| {
+        b.iter(|| std::hint::black_box(cache.get_cached_root(&handle)));
+    });
+}
+
 criterion_group!(
     cache_benches,
     bench_single_put,
@@ -219,5 +255,7 @@ criterion_group!(
     bench_eviction_cost,
     bench_hot_path_access,
     bench_contains_key,
+    bench_package_payload_lookup,
+    bench_package_payload_lookup_with_hook,
 );
 criterion_main!(cache_benches);

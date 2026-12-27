@@ -19,6 +19,29 @@ without requiring a new binding method for every field.
 payload cache for shared reads. Read-only lookups do not update access metadata,
 create payload directories, remove entries or create cache control directories.
 
+### Package-cache event hooks
+
+File-backed payload caches expose an observational hook interface through
+`add_hook(callback)`, `remove_hook(hook_id)`, and `clear_hooks()`. The callback
+receives a dictionary for `lookup`, `add`, `remove`, or `clean` operations. The
+dictionary keeps the same fields across bindings.
+
+```python
+from rez_next.package_cache import PackageCache
+
+cache = PackageCache("/var/tmp/rez-cache")
+hook_id = cache.add_hook(
+    lambda event: print(event["operation"], event["status_name"])
+)
+cache.clear_hooks()
+```
+
+The event fields are `operation`, `handle`, `status`, `status_name`, `path`,
+`source_root`, `force`, `entries_deleted`, and `bytes_deleted`. Hook failures
+are ignored by the cache operation, so telemetry cannot change cache results.
+The Rust core exposes the same serializable `CacheEvent` structure for future
+language adapters.
+
 ## Architecture
 
 ```

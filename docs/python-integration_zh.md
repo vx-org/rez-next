@@ -26,6 +26,28 @@ vx maturin develop
 vx pytest tests/ -v --tb=short
 ```
 
+## package cache 事件钩子
+
+文件型 payload cache 提供观察型事件接口，可以使用
+`add_hook(callback)`、`remove_hook(hook_id)` 和 `clear_hooks()` 注册或移除
+回调。回调会收到一个字典，覆盖 `lookup`、`add`、`remove` 和 `clean` 四类
+操作。事件字段在各语言适配层保持一致。
+
+```python
+from rez_next.package_cache import PackageCache
+
+cache = PackageCache("/var/tmp/rez-cache")
+hook_id = cache.add_hook(
+    lambda event: print(event["operation"], event["status_name"])
+)
+cache.clear_hooks()
+```
+
+事件字段包括 `operation`、`handle`、`status`、`status_name`、`path`、
+`source_root`、`force`、`entries_deleted` 和 `bytes_deleted`。回调异常会被
+cache 忽略，因此遥测逻辑不会改变 cache 的结果。Rust 核心提供可序列化的
+`CacheEvent` 结构，后续 Node 和 C++ 适配层可以直接复用同一份事件协议。
+
 ## 示例
 
 ```python

@@ -78,6 +78,19 @@ studio_channel = "stable"
 Python and Node.js preserve JSON value types. The C++17 ABI exposes metadata
 entries as UTF-8 JSON strings so the ABI remains small and additive.
 
+## Extensible package-cache events
+
+The Rust package core exposes a serializable `CacheEvent` contract for payload
+cache integrations. Events identify `lookup`, `add`, `remove`, or `clean`
+operations and carry the variant handle, status, paths, force flag, and clean
+statistics where they apply. Python file-backed `PackageCache` exposes this
+contract through `add_hook(callback)` and returns the same fields as a
+dictionary. Hook failures are isolated from cache results.
+
+The runtime session APIs in Node.js and C++ do not currently manage payload
+caches directly. Their adapters can consume the Rust event shape when payload
+cache operations are added, preserving the existing ABI and JSON boundary.
+
 ## Start with a local repository
 
 The paths passed to the SDK are existing filesystem directories in priority
