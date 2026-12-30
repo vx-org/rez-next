@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.7](https://github.com/vx-org/rez-next/compare/v0.4.6...v0.4.7) (2026-12-30)
+
+
+### 🚀 Features
+
+* **cache:** add extensible package-cache hooks ([f97d4e4](https://github.com/vx-org/rez-next/commit/f97d4e4535d342b3a64c0afd0f23e2b12022d88d))
+* **cmake:** add Maya plugin build example ([28148bf](https://github.com/vx-org/rez-next/commit/28148bf315aa19ec3708f470bf18759b6ffd6096))
+* **sdk:** add redacted EnvironmentPlan and cross-SDK parity tests ([93ec522](https://github.com/vx-org/rez-next/commit/93ec522edc5708073303a60f64a99f21eccfae49))
+* **sdk:** add redacted EnvironmentPlan and cross-SDK parity tests ([225a1e9](https://github.com/vx-org/rez-next/commit/225a1e945321d3067ac0b8749d34e04b12c027aa))
+* **sdk:** expose package-cache hooks in Node and C++ ([018c967](https://github.com/vx-org/rez-next/commit/018c9673d09de2bafddae5d031b71f854bc98952))
+
+
+### 🐛 Bug Fixes
+
+* **sdk:** add runtime.pyi stubs, avoid env cloning in redacted_plan, sync zh docs ([cc45249](https://github.com/vx-org/rez-next/commit/cc45249db815e80c980a32ae09dfbb905c3cc817))
+
 ## [0.4.6](https://github.com/vx-org/rez-next/compare/v0.4.5...v0.4.6) (2026-12-27)
 
 
