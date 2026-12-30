@@ -106,6 +106,89 @@ async fn ignored_and_empty_families_never_produce_ghost_suggestions() {
 }
 
 #[tokio::test]
+async fn redacted_plan_omits_plaintext_values_and_matches_two_profile_metadata() {
+    let repo = tempfile::tempdir().unwrap();
+    write(repo.path(), "sdk_python", "3.9.0", "older");
+    write(repo.path(), "sdk_python", "3.11.0", "newer");
+    let app = repo.path().join("sdk_app/1.0");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(
+        app.join("package.py"),
+        r#"
+name = "sdk_app"
+version = "1.0"
+requires = ["sdk_python-3"]
+optional_requires = ["sdk_optional_tool-1"]
+tools = ["sdk_tool"]
+studio_channel = "stable"
+studio_priority = 42
+studio_enabled = True
+studio_tags = ["dcc", "agent"]
+studio_limits = {"max_workers": 4}
+def commands():
+    env.SDK_ROOT = "{root}"
+"#,
+    )
+    .unwrap();
+    let mut parent = HashMap::new();
+    parent.insert("SDK_SECRET_VALUE".to_string(), "never-print-me".to_string());
+    let session = RezRuntime::new([repo.path()])
+        .unwrap()
+        .with_parent_environment(parent)
+        .session();
+
+    let resolved_a = session
+        .resolve(["sdk_app", "sdk_python<3.10"])
+        .await
+        .unwrap();
+    let plan_a = resolved_a.redacted_plan();
+    let snapshot_a = resolved_a.into_snapshot();
+    assert_eq!(plan_a.schema_version, 1);
+    assert_eq!(plan_a.packages, snapshot_a.packages);
+    assert_eq!(
+        plan_a.environment_keys,
+        snapshot_a.environment.keys().cloned().collect::<Vec<_>>()
+    );
+    let plan_json = serde_json::to_string(&plan_a).unwrap();
+    assert!(!plan_json.contains("never-print-me"));
+
+    let app_pkg = plan_a
+        .packages
+        .iter()
+        .find(|package| package.name == "sdk_app")
+        .unwrap();
+    assert_eq!(
+        app_pkg.metadata.get("studio_priority"),
+        Some(&serde_json::json!(42))
+    );
+    assert_eq!(
+        app_pkg.metadata.get("studio_enabled"),
+        Some(&serde_json::json!(true))
+    );
+    assert_eq!(
+        app_pkg.metadata.get("studio_tags"),
+        Some(&serde_json::json!(["dcc", "agent"]))
+    );
+    assert_eq!(
+        app_pkg.metadata.get("studio_limits"),
+        Some(&serde_json::json!({"max_workers": 4}))
+    );
+
+    let resolved_b = session
+        .resolve(["sdk_app", "sdk_python>=3.11"])
+        .await
+        .unwrap();
+    assert_eq!(resolved_b.environment()["REZ_SDK_PYTHON_VERSION"], "3.11.0");
+    assert_eq!(resolved_b.redacted_plan().schema_version, 1);
+    assert!(matches!(
+        session
+            .resolve(["sdk_python>=3.11", "sdk_python<3.10"])
+            .await,
+        Err(RezRuntimeError::Resolve(_))
+    ));
+}
+
+#[tokio::test]
 async fn context_and_host_snapshot_export_the_same_ephemerals() {
     let repo = tempfile::tempdir().unwrap();
     let runtime = RezRuntime::new([repo.path()])

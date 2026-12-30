@@ -28,7 +28,9 @@ mod snapshot;
 pub use completion::{CompletionIndex, PackageCompletion};
 pub use installation_plan::{InstallationPlan, InstallationPlanError};
 pub use session::RuntimeSession;
-pub use snapshot::{EnvironmentSnapshot, ResolvedPackage};
+pub use snapshot::{
+    ENVIRONMENT_PLAN_SCHEMA_VERSION, EnvironmentPlan, EnvironmentSnapshot, ResolvedPackage,
+};
 
 /// Structured failures returned by the runtime integration boundary.
 #[derive(Debug, Error)]

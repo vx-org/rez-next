@@ -57,6 +57,15 @@ provides = ["python_runtime"]
 Python 和 Node.js 保留 JSON 值类型。C++17 将每个 metadata 值作为 UTF-8
 JSON 字符串返回，以保持 ABI 简单且可向后扩展。
 
+## 脱敏环境计划投影（`EnvironmentPlan`）
+
+面向 agent 或只读回执场景，可通过脱敏投影只获取已解析包元数据与排序后的环境变量键名，避免在日志或回执中暴露明文环境值：
+
+- Rust：`session.resolve(requests).await?.redacted_plan()`
+- Python：`session.resolve_plan(requests)`
+- Node.js / TypeScript：`await session.resolvePlan(requests)`
+- C++17：`session->resolve_plan(requests)`
+
 ## 可扩展的 package cache 事件
 
 Rust package 核心提供可序列化的 `CacheEvent` 协议，供 payload cache 集成使用。

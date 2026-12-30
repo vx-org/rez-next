@@ -148,6 +148,12 @@ impl NativeSession {
         let resolved = self.session.resolve(requests).await.map_err(failure)?;
         serde_json::to_value(resolved.into_snapshot()).map_err(failure)
     }
+
+    #[napi]
+    pub async fn resolve_plan(&self, requests: Vec<String>) -> Result<Value> {
+        let resolved = self.session.resolve(requests).await.map_err(failure)?;
+        serde_json::to_value(resolved.redacted_plan()).map_err(failure)
+    }
 }
 
 /// Native payload-cache operations for the Node SDK.

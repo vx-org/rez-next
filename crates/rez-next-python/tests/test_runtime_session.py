@@ -106,6 +106,10 @@ requires = ["sdk_python-3"]
 optional_requires = ["sdk_optional_tool-1"]
 tools = ["sdk_tool"]
 studio_channel = "stable"
+studio_priority = 42
+studio_enabled = True
+studio_tags = ["dcc", "agent"]
+studio_limits = {"max_workers": 4}
 def commands():
     env.SDK_ROOT = "{root}"
 """,
@@ -125,7 +129,47 @@ def commands():
     app_result = next(p for p in result["packages"] if p["name"] == "sdk_app")
     assert app_result["tools"] == ["sdk_tool"]
     assert app_result["metadata"]["studio_channel"] == "stable"
+    assert app_result["metadata"]["studio_priority"] == 42
+    assert app_result["metadata"]["studio_enabled"] is True
+    assert app_result["metadata"]["studio_tags"] == ["dcc", "agent"]
+    assert app_result["metadata"]["studio_limits"] == {"max_workers": 4}
     assert app_result["metadata"]["optional_requires"] == ["sdk_optional_tool-1"]
+
+    plan = session.resolve_plan(["sdk_app", "sdk_python<3.10"])
+    assert plan["schema_version"] == 1
+    assert plan["packages"] == result["packages"]
+    assert plan["environment_keys"] == sorted(result["environment"].keys())
+    assert "environment" not in plan
+    assert "must not leak" not in repr(plan)
+    assert "'kept'" not in repr(plan)
+
+    profile_b = session.resolve(["sdk_app", "sdk_python>=3.11"])
+    assert profile_b["environment"]["REZ_SDK_PYTHON_VERSION"] == "3.11.0"
+    import json
+    import os
+    import subprocess
+    import sys
+
+    literal = 'two words & $(literal) "quoted"'
+    for env_result, expected_py in ((result, "3.9.0"), (profile_b, "3.11.0")):
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import json, os, sys; print(json.dumps([os.environ.get('SDK_INPUT'), os.environ.get('REZ_SDK_PYTHON_VERSION'), os.environ.get('SDK_HOST_ONLY'), sys.argv[1]]))",
+                literal,
+            ],
+            env=env_result["environment"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert json.loads(completed.stdout) == ["kept", expected_py, None, literal]
+    assert os.environ.get("SDK_HOST_ONLY") == "must not leak"
+
+    with pytest.raises(RuntimeError):
+        session.resolve(["sdk_python>=3.11", "sdk_python<3.10"])
+
     (repo / "sdk_python" / ".ignore3.11.0").touch()
     assert session.versions("sdk_python") == ["3.11.0", "3.9.0"]
     session.refresh()

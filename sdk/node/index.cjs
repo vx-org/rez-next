@@ -68,6 +68,10 @@ class Session {
   async resolve(requests) {
     return this.#native.resolve(strings(requests, 'requests'))
   }
+
+  async resolvePlan(requests) {
+    return this.#native.resolvePlan(strings(requests, 'requests'))
+  }
 }
 
 const CACHE_STATUS_NAMES = [
