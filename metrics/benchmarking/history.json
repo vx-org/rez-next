@@ -50068,6 +50068,1809 @@
           "improved": false
         }
       }
+    },
+    {
+      "schema_version": 1,
+      "timestamp": "2026-12-30T04:57:43.685621+00:00",
+      "commit": "93ec522",
+      "platform": "Linux-7.0.0-1024-azure",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "python": "3.14.11",
+      "regressions": [],
+      "benchmarks": {
+        "cache/batch_insert/10": {
+          "mean_ns": 8846.1,
+          "low_ns": 8838.0,
+          "high_ns": 8856.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/batch_insert/100": {
+          "mean_ns": 119310.0,
+          "low_ns": 119200.0,
+          "high_ns": 119440.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/batch_insert/1000": {
+          "mean_ns": 5068700.0,
+          "low_ns": 5064000.0,
+          "high_ns": 5073500.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/batch_insert/500": {
+          "mean_ns": 1449900.0,
+          "low_ns": 1448000.0,
+          "high_ns": 1452100.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/batch_insert/5000": {
+          "mean_ns": 111340000.0,
+          "low_ns": 111210000.0,
+          "high_ns": 111490000.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/contains_key": {
+          "mean_ns": 198.75,
+          "low_ns": 198.38,
+          "high_ns": 199.26,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/eviction_cost/cap/10": {
+          "mean_ns": 50629.0,
+          "low_ns": 50580.0,
+          "high_ns": 50680.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/eviction_cost/cap/200": {
+          "mean_ns": 1591900.0,
+          "low_ns": 1590800.0,
+          "high_ns": 1593100.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/eviction_cost/cap/50": {
+          "mean_ns": 272830.0,
+          "low_ns": 272490.0,
+          "high_ns": 273230.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/get_cold_miss": {
+          "mean_ns": 781.37,
+          "low_ns": 769.66,
+          "high_ns": 792.51,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/get_warm": {
+          "mean_ns": 4463.7,
+          "low_ns": 4257.6,
+          "high_ns": 4638.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/hot_path_pkg_lookup": {
+          "mean_ns": 51830.0,
+          "low_ns": 50555.0,
+          "high_ns": 52932.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "cache/put_single": {
+          "mean_ns": 312240.0,
+          "low_ns": 311800.0,
+          "high_ns": 312670.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_creation/n_pkgs/1": {
+          "mean_ns": 1540.1000000000001,
+          "low_ns": 1534.2,
+          "high_ns": 1549.4,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_creation/n_pkgs/10": {
+          "mean_ns": 14339.0,
+          "low_ns": 14325.0,
+          "high_ns": 14352.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_creation/n_pkgs/20": {
+          "mean_ns": 28632.0,
+          "low_ns": 28595.0,
+          "high_ns": 28678.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_creation/n_pkgs/5": {
+          "mean_ns": 6952.0,
+          "low_ns": 6945.0,
+          "high_ns": 6959.6,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_creation/n_pkgs/50": {
+          "mean_ns": 72257.0,
+          "low_ns": 72062.0,
+          "high_ns": 72534.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_env_injection/n_vars/10": {
+          "mean_ns": 9015.7,
+          "low_ns": 9001.8,
+          "high_ns": 9032.9,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_env_injection/n_vars/100": {
+          "mean_ns": 91122.0,
+          "low_ns": 91006.0,
+          "high_ns": 91265.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_env_injection/n_vars/20": {
+          "mean_ns": 17998.0,
+          "low_ns": 17979.0,
+          "high_ns": 18020.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_env_injection/n_vars/40": {
+          "mean_ns": 36681.0,
+          "low_ns": 36627.0,
+          "high_ns": 36746.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_get_summary/n_pkgs/10": {
+          "mean_ns": 846.64,
+          "low_ns": 845.46,
+          "high_ns": 847.98,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_get_summary/n_pkgs/20": {
+          "mean_ns": 2429.9,
+          "low_ns": 2427.8,
+          "high_ns": 2432.1000000000004,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_get_summary/n_pkgs/5": {
+          "mean_ns": 369.72,
+          "low_ns": 368.63,
+          "high_ns": 370.96,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_deserialize/n_pkgs/10": {
+          "mean_ns": 34808.0,
+          "low_ns": 34719.0,
+          "high_ns": 34911.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_deserialize/n_pkgs/20": {
+          "mean_ns": 69867.0,
+          "low_ns": 69744.0,
+          "high_ns": 69992.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_deserialize/n_pkgs/5": {
+          "mean_ns": 17553.0,
+          "low_ns": 17502.0,
+          "high_ns": 17618.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_roundtrip/n_pkgs/10": {
+          "mean_ns": 50212.0,
+          "low_ns": 50113.0,
+          "high_ns": 50312.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_roundtrip/n_pkgs/20": {
+          "mean_ns": 98971.0,
+          "low_ns": 98858.0,
+          "high_ns": 99096.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_roundtrip/n_pkgs/5": {
+          "mean_ns": 25791.0,
+          "low_ns": 25724.0,
+          "high_ns": 25899.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_serialize/n_pkgs/10": {
+          "mean_ns": 14145.0,
+          "low_ns": 14137.0,
+          "high_ns": 14155.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_serialize/n_pkgs/20": {
+          "mean_ns": 28456.0,
+          "low_ns": 28434.0,
+          "high_ns": 28484.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "context_json_serialize/n_pkgs/5": {
+          "mean_ns": 7903.3,
+          "low_ns": 7896.5,
+          "high_ns": 7911.6,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_build_index/100": {
+          "mean_ns": 2159.7,
+          "low_ns": 2152.6,
+          "high_ns": 2168.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_build_index/2000": {
+          "mean_ns": 34484.0,
+          "low_ns": 34432.0,
+          "high_ns": 34550.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_build_index/500": {
+          "mean_ns": 8880.4,
+          "low_ns": 8867.1,
+          "high_ns": 8897.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_multi_target_1000_pkgs": {
+          "mean_ns": 10722.0,
+          "low_ns": 10715.0,
+          "high_ns": 10730.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_package_construction/10": {
+          "mean_ns": 1401.8,
+          "low_ns": 1399.2,
+          "high_ns": 1404.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_package_construction/100": {
+          "mean_ns": 15301.0,
+          "low_ns": 15272.0,
+          "high_ns": 15334.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_package_construction/50": {
+          "mean_ns": 7570.0,
+          "low_ns": 7549.5,
+          "high_ns": 7595.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_package_construction/500": {
+          "mean_ns": 79566.0,
+          "low_ns": 79422.0,
+          "high_ns": 79708.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_requirement_string_match_batch": {
+          "mean_ns": 19.717,
+          "low_ns": 19.698,
+          "high_ns": 19.74,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_reverse_scan/1000": {
+          "mean_ns": 2214.7999999999997,
+          "low_ns": 2213.7,
+          "high_ns": 2216.1,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_reverse_scan/200": {
+          "mean_ns": 396.55,
+          "low_ns": 396.24,
+          "high_ns": 396.93,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_reverse_scan/50": {
+          "mean_ns": 109.89,
+          "low_ns": 109.19,
+          "high_ns": 110.87,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_reverse_scan/500": {
+          "mean_ns": 1002.9999999999999,
+          "low_ns": 1002.0,
+          "high_ns": 1004.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "depends_reverse_scan/5000": {
+          "mean_ns": 15985.0,
+          "low_ns": 15977.0,
+          "high_ns": 15994.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_cloning/complex_clone": {
+          "mean_ns": 502.73,
+          "low_ns": 501.16,
+          "high_ns": 504.49,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_cloning/large_clone": {
+          "mean_ns": 12919.0,
+          "low_ns": 12877.0,
+          "high_ns": 12970.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_cloning/simple_clone": {
+          "mean_ns": 197.38,
+          "low_ns": 196.87,
+          "high_ns": 197.72,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_creation/complex_package": {
+          "mean_ns": 638.14,
+          "low_ns": 637.45,
+          "high_ns": 638.89,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_creation/package_with_version": {
+          "mean_ns": 554.97,
+          "low_ns": 554.45,
+          "high_ns": 555.78,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_creation/simple_package": {
+          "mean_ns": 57.493,
+          "low_ns": 57.262,
+          "high_ns": 57.827,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/complex_json": {
+          "mean_ns": 3266.2,
+          "low_ns": 3259.5,
+          "high_ns": 3272.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/complex_python": {
+          "mean_ns": 53587.0,
+          "low_ns": 53505.0,
+          "high_ns": 53684.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/complex_yaml": {
+          "mean_ns": 52360.0,
+          "low_ns": 52214.0,
+          "high_ns": 52581.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/large_json": {
+          "mean_ns": 24714.0,
+          "low_ns": 24659.0,
+          "high_ns": 24796.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/large_python": {
+          "mean_ns": 654610.0,
+          "low_ns": 653280.0,
+          "high_ns": 656140.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/large_yaml": {
+          "mean_ns": 277960.0,
+          "low_ns": 277310.0,
+          "high_ns": 278960.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/simple_json": {
+          "mean_ns": 2408.5,
+          "low_ns": 2404.6,
+          "high_ns": 2414.8,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/simple_python": {
+          "mean_ns": 10748.0,
+          "low_ns": 10729.0,
+          "high_ns": 10773.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_deserialization/simple_yaml": {
+          "mean_ns": 42995.0,
+          "low_ns": 42855.0,
+          "high_ns": 43216.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_cloning/complex_clone": {
+          "mean_ns": 543.84,
+          "low_ns": 531.81,
+          "high_ns": 563.17,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_cloning/large_clone": {
+          "mean_ns": 13185.0,
+          "low_ns": 13153.0,
+          "high_ns": 13225.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_cloning/simple_clone": {
+          "mean_ns": 201.97,
+          "low_ns": 201.18,
+          "high_ns": 202.76,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_creation/complex_package": {
+          "mean_ns": 661.43,
+          "low_ns": 660.51,
+          "high_ns": 662.15,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_creation/package_with_version": {
+          "mean_ns": 572.66,
+          "low_ns": 570.71,
+          "high_ns": 575.28,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_creation/simple_package": {
+          "mean_ns": 58.626,
+          "low_ns": 57.101,
+          "high_ns": 61.029,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/complex_json": {
+          "mean_ns": 3290.2,
+          "low_ns": 3287.1,
+          "high_ns": 3294.6,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/complex_python": {
+          "mean_ns": 54037.0,
+          "low_ns": 53967.0,
+          "high_ns": 54151.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/complex_yaml": {
+          "mean_ns": 50804.0,
+          "low_ns": 50716.0,
+          "high_ns": 50923.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/large_json": {
+          "mean_ns": 24656.0,
+          "low_ns": 24597.0,
+          "high_ns": 24747.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/large_python": {
+          "mean_ns": 644620.0,
+          "low_ns": 643440.0,
+          "high_ns": 646230.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/large_yaml": {
+          "mean_ns": 275350.0,
+          "low_ns": 275000.0,
+          "high_ns": 275840.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/simple_json": {
+          "mean_ns": 2434.2999999999997,
+          "low_ns": 2432.5,
+          "high_ns": 2435.7000000000003,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/simple_python": {
+          "mean_ns": 10871.0,
+          "low_ns": 10857.0,
+          "high_ns": 10891.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_deserialization/simple_yaml": {
+          "mean_ns": 41513.0,
+          "low_ns": 41430.0,
+          "high_ns": 41623.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_build_requirements/1": {
+          "mean_ns": 136.52,
+          "low_ns": 136.29,
+          "high_ns": 136.68,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_build_requirements/10": {
+          "mean_ns": 803.99,
+          "low_ns": 802.5,
+          "high_ns": 806.09,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_build_requirements/100": {
+          "mean_ns": 8558.199999999999,
+          "low_ns": 8535.199999999999,
+          "high_ns": 8574.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_build_requirements/50": {
+          "mean_ns": 4204.900000000001,
+          "low_ns": 4189.4,
+          "high_ns": 4220.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_requirements/1": {
+          "mean_ns": 136.02,
+          "low_ns": 135.65,
+          "high_ns": 136.46,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_requirements/10": {
+          "mean_ns": 771.41,
+          "low_ns": 769.46,
+          "high_ns": 774.16,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_requirements/100": {
+          "mean_ns": 8885.7,
+          "low_ns": 8843.0,
+          "high_ns": 8913.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_requirements/50": {
+          "mean_ns": 4237.2,
+          "low_ns": 4232.599999999999,
+          "high_ns": 4241.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_requirements/add_requirements/500": {
+          "mean_ns": 43939.0,
+          "low_ns": 43835.0,
+          "high_ns": 44065.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/complex_json": {
+          "mean_ns": 1560.1000000000001,
+          "low_ns": 1556.4,
+          "high_ns": 1564.8,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/complex_python": {
+          "mean_ns": 1324.2,
+          "low_ns": 1319.9,
+          "high_ns": 1328.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/complex_yaml": {
+          "mean_ns": 19331.0,
+          "low_ns": 19279.0,
+          "high_ns": 19400.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/large_json": {
+          "mean_ns": 10621.0,
+          "low_ns": 10608.0,
+          "high_ns": 10636.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/large_python": {
+          "mean_ns": 19671.0,
+          "low_ns": 19645.0,
+          "high_ns": 19693.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/large_yaml": {
+          "mean_ns": 113280.0,
+          "low_ns": 113080.0,
+          "high_ns": 113500.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/simple_json": {
+          "mean_ns": 1030.0,
+          "low_ns": 1028.7,
+          "high_ns": 1031.6000000000001,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/simple_python": {
+          "mean_ns": 428.7,
+          "low_ns": 427.18,
+          "high_ns": 430.16,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_serialization/simple_yaml": {
+          "mean_ns": 14934.0,
+          "low_ns": 14920.0,
+          "high_ns": 14954.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_validation/complex_valid": {
+          "mean_ns": 31.76,
+          "low_ns": 31.723,
+          "high_ns": 31.815,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_validation/invalid_package": {
+          "mean_ns": 10.877,
+          "low_ns": 10.825,
+          "high_ns": 10.917,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_validation/large_valid": {
+          "mean_ns": 164.41,
+          "low_ns": 164.3,
+          "high_ns": 164.52,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_validation/simple_valid": {
+          "mean_ns": 25.074,
+          "low_ns": 25.015,
+          "high_ns": 25.166,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_variants/access_variants": {
+          "mean_ns": 0.70423,
+          "low_ns": 0.70331,
+          "high_ns": 0.70585,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_variants/add_variants/1": {
+          "mean_ns": 147.85,
+          "low_ns": 147.27,
+          "high_ns": 148.68,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_variants/add_variants/10": {
+          "mean_ns": 1083.0,
+          "low_ns": 1078.7,
+          "high_ns": 1091.3999999999999,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_variants/add_variants/25": {
+          "mean_ns": 2547.0,
+          "low_ns": 2539.7,
+          "high_ns": 2557.6,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_variants/add_variants/5": {
+          "mean_ns": 482.68,
+          "low_ns": 482.22,
+          "high_ns": 483.33,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_full_variants/add_variants/50": {
+          "mean_ns": 6348.5,
+          "low_ns": 6331.7,
+          "high_ns": 6369.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_payload_cache/get_cached_root": {
+          "mean_ns": 135450.0,
+          "low_ns": 133750.0,
+          "high_ns": 137210.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_payload_cache/get_cached_root_with_hook": {
+          "mean_ns": 135990.0,
+          "low_ns": 133320.0,
+          "high_ns": 139000.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_build_requirements/1": {
+          "mean_ns": 138.45,
+          "low_ns": 138.23,
+          "high_ns": 138.59,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_build_requirements/10": {
+          "mean_ns": 816.49,
+          "low_ns": 814.38,
+          "high_ns": 819.14,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_build_requirements/100": {
+          "mean_ns": 8807.7,
+          "low_ns": 8773.0,
+          "high_ns": 8857.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_build_requirements/50": {
+          "mean_ns": 4317.8,
+          "low_ns": 4308.7,
+          "high_ns": 4330.8,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_requirements/1": {
+          "mean_ns": 139.88,
+          "low_ns": 139.57,
+          "high_ns": 140.28,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_requirements/10": {
+          "mean_ns": 812.12,
+          "low_ns": 810.87,
+          "high_ns": 814.34,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_requirements/100": {
+          "mean_ns": 8760.1,
+          "low_ns": 8754.0,
+          "high_ns": 8766.9,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_requirements/50": {
+          "mean_ns": 4153.3,
+          "low_ns": 4149.6,
+          "high_ns": 4157.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_requirements/add_requirements/500": {
+          "mean_ns": 45771.0,
+          "low_ns": 45698.0,
+          "high_ns": 45855.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/complex_json": {
+          "mean_ns": 1474.3,
+          "low_ns": 1471.5,
+          "high_ns": 1477.5,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/complex_python": {
+          "mean_ns": 1319.8000000000002,
+          "low_ns": 1318.5,
+          "high_ns": 1321.6000000000001,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/complex_yaml": {
+          "mean_ns": 19476.0,
+          "low_ns": 19461.0,
+          "high_ns": 19492.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/large_json": {
+          "mean_ns": 10514.0,
+          "low_ns": 10497.0,
+          "high_ns": 10538.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/large_python": {
+          "mean_ns": 19928.0,
+          "low_ns": 19896.0,
+          "high_ns": 19965.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/large_yaml": {
+          "mean_ns": 117650.0,
+          "low_ns": 114950.0,
+          "high_ns": 122600.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/simple_json": {
+          "mean_ns": 1045.4,
+          "low_ns": 1043.7,
+          "high_ns": 1047.4,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/simple_python": {
+          "mean_ns": 409.95,
+          "low_ns": 409.01,
+          "high_ns": 411.3,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_serialization/simple_yaml": {
+          "mean_ns": 15115.0,
+          "low_ns": 15098.0,
+          "high_ns": 15131.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_validation/complex_valid": {
+          "mean_ns": 31.853,
+          "low_ns": 31.74,
+          "high_ns": 31.998,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_validation/invalid_package": {
+          "mean_ns": 10.926,
+          "low_ns": 10.919,
+          "high_ns": 10.937,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_validation/large_valid": {
+          "mean_ns": 164.78,
+          "low_ns": 164.33,
+          "high_ns": 165.45,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_validation/simple_valid": {
+          "mean_ns": 25.019,
+          "low_ns": 24.981,
+          "high_ns": 25.081,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_variants/access_variants": {
+          "mean_ns": 0.7098,
+          "low_ns": 0.70345,
+          "high_ns": 0.71766,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_variants/add_variants/1": {
+          "mean_ns": 147.7,
+          "low_ns": 147.2,
+          "high_ns": 148.38,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_variants/add_variants/10": {
+          "mean_ns": 1102.7,
+          "low_ns": 1101.2,
+          "high_ns": 1104.6000000000001,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_variants/add_variants/25": {
+          "mean_ns": 2805.0,
+          "low_ns": 2799.0,
+          "high_ns": 2812.1,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_variants/add_variants/5": {
+          "mean_ns": 509.85,
+          "low_ns": 509.35,
+          "high_ns": 510.59,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "package_variants/add_variants/50": {
+          "mean_ns": 6246.7,
+          "low_ns": 6241.4,
+          "high_ns": 6254.6,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_bulk_metadata_conversion_20_pkgs": {
+          "mean_ns": 15583.0,
+          "low_ns": 15528.0,
+          "high_ns": 15664.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_bulk_metadata_scale/100": {
+          "mean_ns": 77792.0,
+          "low_ns": 77447.0,
+          "high_ns": 78274.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_bulk_metadata_scale/1000": {
+          "mean_ns": 785320.0,
+          "low_ns": 784870.0,
+          "high_ns": 785820.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_bulk_metadata_scale/20": {
+          "mean_ns": 15515.0,
+          "low_ns": 15494.0,
+          "high_ns": 15543.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_bulk_metadata_scale/500": {
+          "mean_ns": 389420.0,
+          "low_ns": 389080.0,
+          "high_ns": 389830.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_converted_req_parse_15_pkgs": {
+          "mean_ns": 12586.0,
+          "low_ns": 12561.0,
+          "high_ns": 12614.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_converted_req_parse_scale/10": {
+          "mean_ns": 10885.0,
+          "low_ns": 10870.0,
+          "high_ns": 10902.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_converted_req_parse_scale/100": {
+          "mean_ns": 114240.0,
+          "low_ns": 114100.0,
+          "high_ns": 114400.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_converted_req_parse_scale/50": {
+          "mean_ns": 57069.0,
+          "low_ns": 57005.0,
+          "high_ns": 57150.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_converted_req_parse_scale/500": {
+          "mean_ns": 569280.0,
+          "low_ns": 568260.0,
+          "high_ns": 570480.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_name_normalization_20_pkgs": {
+          "mean_ns": 483.62,
+          "low_ns": 483.39,
+          "high_ns": 483.9,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_name_normalization_scale/10": {
+          "mean_ns": 323.83,
+          "low_ns": 323.31,
+          "high_ns": 324.47,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_name_normalization_scale/100": {
+          "mean_ns": 3370.7,
+          "low_ns": 3366.8,
+          "high_ns": 3376.2,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_name_normalization_scale/1000": {
+          "mean_ns": 23108.0,
+          "low_ns": 23087.0,
+          "high_ns": 23129.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_version_conversion_10_specs": {
+          "mean_ns": 382.11,
+          "low_ns": 381.79,
+          "high_ns": 382.5,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "pip_version_satisfaction_5_pkgs": {
+          "mean_ns": 128.81,
+          "low_ns": 128.62,
+          "high_ns": 129.05,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "repo_scan/scan_maya": {
+          "mean_ns": 179.13,
+          "low_ns": 178.86,
+          "high_ns": 179.55,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "repo_scan/scan_python": {
+          "mean_ns": 197.53,
+          "low_ns": 197.21,
+          "high_ns": 197.99,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/houdini-20.0.547": {
+          "mean_ns": 883.07,
+          "low_ns": 881.77,
+          "high_ns": 884.42,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/maya-2024": {
+          "mean_ns": 590.55,
+          "low_ns": 578.67,
+          "high_ns": 610.78,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/numpy-1.20+": {
+          "mean_ns": 1049.5,
+          "low_ns": 1046.4,
+          "high_ns": 1053.9,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/python": {
+          "mean_ns": 195.71,
+          "low_ns": 194.33,
+          "high_ns": 197.87,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/python-3": {
+          "mean_ns": 509.81,
+          "low_ns": 508.46,
+          "high_ns": 511.72,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/python-3.9": {
+          "mean_ns": 674.2,
+          "low_ns": 672.89,
+          "high_ns": 675.76,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/python-3.9+": {
+          "mean_ns": 1061.6000000000001,
+          "low_ns": 1056.8999999999999,
+          "high_ns": 1068.8999999999999,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/python-3.9+<3.12": {
+          "mean_ns": 1155.2,
+          "low_ns": 1150.4,
+          "high_ns": 1158.6000000000001,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/python-3.9+<4": {
+          "mean_ns": 992.25,
+          "low_ns": 991.0,
+          "high_ns": 993.51,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/rez-3.0.0": {
+          "mean_ns": 785.91,
+          "low_ns": 785.05,
+          "high_ns": 786.66,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/rez>=3.0": {
+          "mean_ns": 809.27,
+          "low_ns": 808.48,
+          "high_ns": 809.87,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse/scipy-1.9+<2": {
+          "mean_ns": 961.39,
+          "low_ns": 958.73,
+          "high_ns": 963.15,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "requirement_parsing/parse_all_formats": {
+          "mean_ns": 9677.300000000001,
+          "low_ns": 9663.0,
+          "high_ns": 9688.9,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_empty_requirements": {
+          "mean_ns": 413.71,
+          "low_ns": 412.85,
+          "high_ns": 414.63,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_large_repo/medium_repo_linear_chain": {
+          "mean_ns": 163460.0,
+          "low_ns": 163180.0,
+          "high_ns": 163810.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_large_repo/small_repo_linear_chain": {
+          "mean_ns": 63213.0,
+          "low_ns": 63121.0,
+          "high_ns": 63335.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_multi_requirements/n_reqs/10": {
+          "mean_ns": 9379.300000000001,
+          "low_ns": 9363.9,
+          "high_ns": 9395.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_multi_requirements/n_reqs/2": {
+          "mean_ns": 2009.3000000000002,
+          "low_ns": 2003.3,
+          "high_ns": 2014.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_multi_requirements/n_reqs/5": {
+          "mean_ns": 4757.3,
+          "low_ns": 4750.3,
+          "high_ns": 4764.599999999999,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_dcc/resolve/houdini": {
+          "mean_ns": 9169.9,
+          "low_ns": 9144.199999999999,
+          "high_ns": 9186.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_dcc/resolve/maya": {
+          "mean_ns": 15526.0,
+          "low_ns": 15478.0,
+          "high_ns": 15557.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_dcc/resolve/numpy": {
+          "mean_ns": 7931.8,
+          "low_ns": 7913.599999999999,
+          "high_ns": 7944.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_dcc/resolve/python": {
+          "mean_ns": 2507.8999999999996,
+          "low_ns": 2502.9,
+          "high_ns": 2514.4,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_dcc/resolve/scipy": {
+          "mean_ns": 15484.0,
+          "low_ns": 15414.0,
+          "high_ns": 15532.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_requirement/req/houdini>=19.5": {
+          "mean_ns": 3094.3,
+          "low_ns": 3091.1,
+          "high_ns": 3098.6,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_requirement/req/maya-2024": {
+          "mean_ns": 2387.0,
+          "low_ns": 2383.7000000000003,
+          "high_ns": 2390.8999999999996,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_requirement/req/python": {
+          "mean_ns": 1582.3,
+          "low_ns": 1579.7,
+          "high_ns": 1585.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_single_requirement/req/python-3.9": {
+          "mean_ns": 2878.2000000000003,
+          "low_ns": 2876.5,
+          "high_ns": 2880.1,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_transitive_dcc/scenario/dcc_suite": {
+          "mean_ns": 27876.0,
+          "low_ns": 27852.0,
+          "high_ns": 27908.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_transitive_dcc/scenario/maya_full": {
+          "mean_ns": 15844.0,
+          "low_ns": 15811.0,
+          "high_ns": 15888.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_transitive_dcc/scenario/pipeline": {
+          "mean_ns": 26466.0,
+          "low_ns": 26408.0,
+          "high_ns": 26552.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolve_transitive_dcc/scenario/python_only": {
+          "mean_ns": 2508.7999999999997,
+          "low_ns": 2506.8,
+          "high_ns": 2510.2000000000003,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "resolver_create_default": {
+          "mean_ns": 28.374,
+          "low_ns": 28.36,
+          "high_ns": 28.388,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_commands_block/execute/houdini": {
+          "mean_ns": 33702.0,
+          "low_ns": 33641.0,
+          "high_ns": 33760.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_commands_block/execute/large_pkg": {
+          "mean_ns": 46502.0,
+          "low_ns": 46404.0,
+          "high_ns": 46579.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_commands_block/execute/maya": {
+          "mean_ns": 20732.0,
+          "low_ns": 20675.0,
+          "high_ns": 20785.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_commands_block/execute/python": {
+          "mean_ns": 17124.0,
+          "low_ns": 16978.0,
+          "high_ns": 17322.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_multi_package/n_packages/10": {
+          "mean_ns": 114340.0,
+          "low_ns": 114230.0,
+          "high_ns": 114490.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_multi_package/n_packages/2": {
+          "mean_ns": 19045.0,
+          "low_ns": 19021.0,
+          "high_ns": 19083.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_multi_package/n_packages/20": {
+          "mean_ns": 292830.0,
+          "low_ns": 292510.0,
+          "high_ns": 293280.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_execute_multi_package/n_packages/5": {
+          "mean_ns": 49981.0,
+          "low_ns": 49816.0,
+          "high_ns": 50201.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parse_commands_block/parse/houdini": {
+          "mean_ns": 4708.2,
+          "low_ns": 4704.799999999999,
+          "high_ns": 4712.4,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parse_commands_block/parse/large_pkg": {
+          "mean_ns": 6881.5,
+          "low_ns": 6868.299999999999,
+          "high_ns": 6896.4,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parse_commands_block/parse/maya": {
+          "mean_ns": 2751.3,
+          "low_ns": 2746.6,
+          "high_ns": 2756.8,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parse_commands_block/parse/python": {
+          "mean_ns": 2296.5,
+          "low_ns": 2291.3,
+          "high_ns": 2302.5,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parse_simple_setenv": {
+          "mean_ns": 235.31,
+          "low_ns": 234.05,
+          "high_ns": 237.35,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parser_cached_access": {
+          "mean_ns": 0.70353,
+          "low_ns": 0.70323,
+          "high_ns": 0.70385,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "rex_parser_construction": {
+          "mean_ns": 1006200.0,
+          "low_ns": 1005500.0000000001,
+          "high_ns": 1006799.9999999999,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_config_variants/config/default": {
+          "mean_ns": 415.94,
+          "low_ns": 414.94,
+          "high_ns": 416.91,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_config_variants/config/latest_false": {
+          "mean_ns": 415.62,
+          "low_ns": 414.72,
+          "high_ns": 416.45,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_config_variants/config/no_cache": {
+          "mean_ns": 415.46,
+          "low_ns": 414.53,
+          "high_ns": 416.34,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_config_variants/config/parallel_4": {
+          "mean_ns": 416.37,
+          "low_ns": 415.25,
+          "high_ns": 417.44,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_heuristics/composite_default": {
+          "mean_ns": 2775.2,
+          "low_ns": 2770.6,
+          "high_ns": 2780.5,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_heuristics/composite_fast": {
+          "mean_ns": 2781.8999999999996,
+          "low_ns": 2769.8,
+          "high_ns": 2789.7,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_heuristics/composite_thorough": {
+          "mean_ns": 2781.2999999999997,
+          "low_ns": 2769.5,
+          "high_ns": 2791.7999999999997,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_heuristics/factory_complex": {
+          "mean_ns": 2696.7,
+          "low_ns": 2695.0,
+          "high_ns": 2699.2,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "solver_heuristics/factory_conflict_heavy": {
+          "mean_ns": 2716.1,
+          "low_ns": 2710.7999999999997,
+          "high_ns": 2722.2,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_comparison": {
+          "mean_ns": 16.769,
+          "low_ns": 16.751,
+          "high_ns": 16.79,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_constraint/GreaterThanOrEqual_deep": {
+          "mean_ns": 67.779,
+          "low_ns": 67.671,
+          "high_ns": 67.93,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_constraint/GreaterThanOrEqual_shallow": {
+          "mean_ns": 51.09,
+          "low_ns": 51.033,
+          "high_ns": 51.146,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_constraint/LessThan_shallow": {
+          "mean_ns": 50.795,
+          "low_ns": 50.739,
+          "high_ns": 50.863,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_constraint/Multiple_ge_lt": {
+          "mean_ns": 104.2,
+          "low_ns": 104.07,
+          "high_ns": 104.4,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_constraint/Prefix": {
+          "mean_ns": 17.469,
+          "low_ns": 17.456,
+          "high_ns": 17.482,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_creation_scale/10": {
+          "mean_ns": 5053.200000000001,
+          "low_ns": 5042.6,
+          "high_ns": 5068.8,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_creation_scale/100": {
+          "mean_ns": 51152.0,
+          "low_ns": 51027.0,
+          "high_ns": 51264.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_creation_scale/1000": {
+          "mean_ns": 510130.0,
+          "low_ns": 508930.0,
+          "high_ns": 511120.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_parsing": {
+          "mean_ns": 502.32,
+          "low_ns": 501.12,
+          "high_ns": 503.28,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_sorting/10": {
+          "mean_ns": 1957.6,
+          "low_ns": 1953.1000000000001,
+          "high_ns": 1963.9,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_sorting/100": {
+          "mean_ns": 24769.0,
+          "low_ns": 24649.0,
+          "high_ns": 24920.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        },
+        "version_sorting/1000": {
+          "mean_ns": 252990.0,
+          "low_ns": 252130.0,
+          "high_ns": 253950.0,
+          "change_pct": null,
+          "regression": false,
+          "improved": false
+        }
+      }
     }
   ]
 }
