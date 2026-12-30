@@ -137,6 +137,7 @@ and [Rust integration guide](rust-integration.md).
 | List newest versions first | `session.completions().versions(name, prefix, limit).await` | `versions(name, prefix, limit)` |
 | Complete a typed dependency | `session.completions().requests(prefix, limit).await` | `complete(prefix, limit)` |
 | Select packages, metadata and environment | `session.resolve(requests).await?.into_snapshot()` | `resolve(requests)` |
+| Project redacted plan (no env values) | `session.resolve(requests).await?.redacted_plan()` | Python/C++ `resolve_plan(requests)`, Node `resolvePlan(requests)` |
 | Invalidate cached lookups | `session.refresh()` | `refresh()` |
 
 Python and Node default to 100 results. Zero returns no results. The family

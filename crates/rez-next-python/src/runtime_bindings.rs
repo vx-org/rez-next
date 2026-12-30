@@ -22,6 +22,30 @@ fn runtime_error(error: impl std::fmt::Display) -> PyErr {
 #[pyclass(name = "Session", module = "rez_next.runtime")]
 pub struct PyRuntimeSession(RuntimeSession);
 
+fn packages_to_py(
+    py: Python<'_>,
+    packages: Vec<rez_next_runtime::ResolvedPackage>,
+) -> PyResult<Vec<Py<PyDict>>> {
+    let json = PyModule::import(py, "json")?;
+    let mut out = Vec::with_capacity(packages.len());
+    for package in packages {
+        let entry = PyDict::new(py);
+        entry.set_item("name", package.name)?;
+        entry.set_item("version", package.version)?;
+        entry.set_item("root", package.root)?;
+        entry.set_item("tools", package.tools)?;
+        let metadata = PyDict::new(py);
+        for (key, value) in package.metadata {
+            let encoded = serde_json::to_string(&value).map_err(runtime_error)?;
+            let value = json.getattr("loads")?.call1((encoded,))?;
+            metadata.set_item(key, value)?;
+        }
+        entry.set_item("metadata", metadata)?;
+        out.push(entry.unbind());
+    }
+    Ok(out)
+}
+
 #[pymethods]
 impl PyRuntimeSession {
     #[new]
@@ -108,25 +132,21 @@ impl PyRuntimeSession {
             .map_err(runtime_error)?
             .into_snapshot();
         let result = PyDict::new(py);
-        let mut packages = Vec::with_capacity(resolved.packages.len());
-        let json = PyModule::import(py, "json")?;
-        for package in resolved.packages {
-            let entry = PyDict::new(py);
-            entry.set_item("name", package.name)?;
-            entry.set_item("version", package.version)?;
-            entry.set_item("root", package.root)?;
-            entry.set_item("tools", package.tools)?;
-            let metadata = PyDict::new(py);
-            for (key, value) in package.metadata {
-                let encoded = serde_json::to_string(&value).map_err(runtime_error)?;
-                let value = json.getattr("loads")?.call1((encoded,))?;
-                metadata.set_item(key, value)?;
-            }
-            entry.set_item("metadata", metadata)?;
-            packages.push(entry);
-        }
-        result.set_item("packages", packages)?;
+        result.set_item("packages", packages_to_py(py, resolved.packages)?)?;
         result.set_item("environment", resolved.environment)?;
+        Ok(result.unbind())
+    }
+
+    /// Resolve strictly into a redacted plan without plaintext environment values.
+    fn resolve_plan(&self, py: Python<'_>, requests: Vec<String>) -> PyResult<Py<PyDict>> {
+        let plan = py
+            .detach(|| get_runtime().block_on(self.0.resolve(requests)))
+            .map_err(runtime_error)?
+            .redacted_plan();
+        let result = PyDict::new(py);
+        result.set_item("schema_version", plan.schema_version)?;
+        result.set_item("packages", packages_to_py(py, plan.packages)?)?;
+        result.set_item("environment_keys", plan.environment_keys)?;
         Ok(result.unbind())
     }
 }

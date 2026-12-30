@@ -43,6 +43,12 @@ mod ffi {
         environment: Vec<Variable>,
     }
 
+    struct EnvironmentPlan {
+        schema_version: u32,
+        packages: Vec<ResolvedPackage>,
+        environment_keys: Vec<String>,
+    }
+
     extern "Rust" {
         type Session;
         fn open_session(
@@ -56,6 +62,7 @@ mod ffi {
         fn versions(self: &Session, name: &str, prefix: &str, limit: u32) -> Result<Vec<String>>;
         fn complete(self: &Session, prefix: &str, limit: u32) -> Result<Vec<String>>;
         fn resolve(self: &Session, requests: &[String]) -> Result<Resolution>;
+        fn resolve_plan(self: &Session, requests: &[String]) -> Result<EnvironmentPlan>;
 
         type PackageCache;
         fn open_package_cache(path: &str, read_only: bool) -> Result<Box<PackageCache>>;
@@ -152,25 +159,7 @@ impl Session {
             .block_on(self.inner.resolve(requests))?
             .into_snapshot();
         Ok(ffi::Resolution {
-            packages: resolved
-                .packages
-                .into_iter()
-                .map(|p| ffi::ResolvedPackage {
-                    name: p.name,
-                    version: p.version.unwrap_or_default(),
-                    root: p.root.unwrap_or_default(),
-                    tools: p.tools,
-                    metadata: p
-                        .metadata
-                        .into_iter()
-                        .map(|(name, value)| ffi::Variable {
-                            name,
-                            value: serde_json::to_string(&value)
-                                .unwrap_or_else(|_| "null".to_string()),
-                        })
-                        .collect(),
-                })
-                .collect(),
+            packages: convert_packages(resolved.packages),
             environment: resolved
                 .environment
                 .into_iter()
@@ -178,6 +167,38 @@ impl Session {
                 .collect(),
         })
     }
+
+    fn resolve_plan(&self, requests: &[String]) -> Result<ffi::EnvironmentPlan, Box<dyn Error>> {
+        let plan = self
+            .executor
+            .block_on(self.inner.resolve(requests))?
+            .redacted_plan();
+        Ok(ffi::EnvironmentPlan {
+            schema_version: plan.schema_version,
+            packages: convert_packages(plan.packages),
+            environment_keys: plan.environment_keys,
+        })
+    }
+}
+
+fn convert_packages(packages: Vec<rez_next_runtime::ResolvedPackage>) -> Vec<ffi::ResolvedPackage> {
+    packages
+        .into_iter()
+        .map(|p| ffi::ResolvedPackage {
+            name: p.name,
+            version: p.version.unwrap_or_default(),
+            root: p.root.unwrap_or_default(),
+            tools: p.tools,
+            metadata: p
+                .metadata
+                .into_iter()
+                .map(|(name, value)| ffi::Variable {
+                    name,
+                    value: serde_json::to_string(&value).unwrap_or_else(|_| "null".to_string()),
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 fn status_code(status: CacheStatus) -> i32 {

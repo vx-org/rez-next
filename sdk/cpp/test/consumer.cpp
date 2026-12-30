@@ -68,6 +68,43 @@ int main() try {
     check(value(resolved, "SDK_INPUT") == "kept", "parent");
     check(std::filesystem::equivalent(std::filesystem::u8path(value(resolved, "SDK_ROOT")),
                                       "packages/sdk_app/1.0"), "materialized root");
+    const auto& app_pkg =
+        resolved.packages[0].name == "sdk_app" ? resolved.packages[0] : resolved.packages[1];
+    check(metadata(app_pkg, "studio_channel") == "\"stable\"", "typed string metadata");
+    check(metadata(app_pkg, "studio_priority") == "42", "typed int metadata");
+    check(metadata(app_pkg, "studio_enabled") == "true", "typed bool metadata");
+    check(metadata(app_pkg, "studio_tags") == "[\"dcc\",\"agent\"]", "typed array metadata");
+    check(metadata(app_pkg, "studio_limits") == "{\"max_workers\":4}", "typed object metadata");
+
+    const auto plan = session->resolve_plan(view(requests));
+    check(plan.schema_version == 1, "plan schema version");
+    check(plan.packages.size() == resolved.packages.size(), "plan package count");
+    std::vector<std::string> expected_keys;
+    expected_keys.reserve(resolved.environment.size());
+    for (const auto& entry : resolved.environment) {
+        expected_keys.emplace_back(entry.name);
+    }
+    std::sort(expected_keys.begin(), expected_keys.end());
+    check(plan.environment_keys.size() == expected_keys.size(), "plan key count");
+    for (size_t i = 0; i < expected_keys.size(); ++i) {
+        check(plan.environment_keys[i] == expected_keys[i], "plan key order");
+    }
+
+    const std::vector<rust::String> profile_b_requests{"sdk_app", "sdk_python>=3.11"};
+    const auto profile_b = session->resolve(view(profile_b_requests));
+    check(value(profile_b, "REZ_SDK_PYTHON_VERSION") == "3.11.0", "profile B version");
+    const auto plan_b = session->resolve_plan(view(profile_b_requests));
+    check(plan_b.schema_version == 1 && plan_b.packages.size() == profile_b.packages.size(),
+          "profile B plan");
+
+    bool conflict_failed = false;
+    try {
+        const std::vector<rust::String> conflict{"sdk_python>=3.11", "sdk_python<3.10"};
+        session->resolve(view(conflict));
+    } catch (const rust::Error&) {
+        conflict_failed = true;
+    }
+    check(conflict_failed, "conflict error");
     const std::vector<rust::String> virtual_request{"sdk_virtual"};
     const auto virtual_resolution = session->resolve(view(virtual_request));
     check(virtual_resolution.packages.size() == 1 &&

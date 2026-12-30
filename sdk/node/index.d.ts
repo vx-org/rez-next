@@ -28,6 +28,12 @@ export interface Resolution {
   environment: Record<string, string>
 }
 
+export interface EnvironmentPlan {
+  schema_version: number
+  packages: ResolvedPackage[]
+  environment_keys: string[]
+}
+
 export interface VariantHandle {
   name: string
   version?: string | null
@@ -66,6 +72,8 @@ export class Session {
   versions(name: string, prefix?: string, limit?: number): Promise<string[]>
   complete(prefix: string, limit?: number): Promise<string[]>
   resolve(requests: readonly string[]): Promise<Resolution>
+  /** Resolve strictly into a redacted plan without plaintext environment values. */
+  resolvePlan(requests: readonly string[]): Promise<EnvironmentPlan>
 }
 
 export class PackageCache {
