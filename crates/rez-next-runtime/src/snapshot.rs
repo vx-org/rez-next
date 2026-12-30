@@ -64,10 +64,28 @@ impl EnvironmentSnapshot {
 }
 
 impl ResolvedEnvironment {
-    /// Project this resolution into a redacted plan without plaintext env values.
+    /// Project this resolution into a redacted plan without copying plaintext env values.
     #[must_use]
     pub fn redacted_plan(&self) -> EnvironmentPlan {
-        self.clone().into_snapshot().redacted_plan()
+        let mut environment_keys: Vec<String> =
+            self.context.environment_vars.keys().cloned().collect();
+        environment_keys.sort();
+        EnvironmentPlan {
+            schema_version: ENVIRONMENT_PLAN_SCHEMA_VERSION,
+            packages: self
+                .context
+                .resolved_packages
+                .iter()
+                .map(|package| ResolvedPackage {
+                    root: package.root(),
+                    name: package.name.clone(),
+                    version: package.version.as_ref().map(|v| v.as_str().to_owned()),
+                    tools: package.tools.clone(),
+                    metadata: package.metadata_fields().into_iter().collect(),
+                })
+                .collect(),
+            environment_keys,
+        }
     }
 
     /// Consume the result for use by an editor or foreign-language host.

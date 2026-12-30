@@ -18,6 +18,11 @@ class Resolution(TypedDict):
     packages: list[ResolvedPackage]
     environment: dict[str, str]
 
+class EnvironmentPlan(TypedDict):
+    schema_version: int
+    packages: list[ResolvedPackage]
+    environment_keys: list[str]
+
 class Session:
     def __init__(
         self,
@@ -34,3 +39,4 @@ class Session:
     def versions(self, name: str, prefix: str = ..., limit: int = ...) -> list[str]: ...
     def complete(self, prefix: str, limit: int = ...) -> list[str]: ...
     def resolve(self, requests: Sequence[str]) -> Resolution: ...
+    def resolve_plan(self, requests: Sequence[str]) -> EnvironmentPlan: ...
